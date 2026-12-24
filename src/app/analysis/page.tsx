@@ -212,10 +212,10 @@ function AnalysisInner() {
     setCoachErrors((p) => ({ ...p, [key]: "" }));
     try {
       if (move) {
-        const text = await askCoach({ title: gameTitle(game), result: game.result, openingName: move.openingName ?? summary?.openingName, summary: summary ?? undefined, move });
+        const text = await askCoach({ title: gameTitle(game), result: game.result, openingName: move.openingName ?? summary?.openingName, summary: summary ?? undefined, move, sessionKey: gameIdFromPgn(game.pgn) });
         setCoachAnswers((p) => ({ ...p, [key]: text }));
       } else {
-        const text = await askCoach({ title: gameTitle(game), result: game.result, openingName: summary?.openingName, summary: summary ?? undefined, wholeGame: true });
+        const text = await askCoach({ title: gameTitle(game), result: game.result, openingName: summary?.openingName, summary: summary ?? undefined, wholeGame: true, sessionKey: gameIdFromPgn(game.pgn) });
         setCoachAnswers((p) => ({ ...p, [key]: text }));
       }
     } catch (e) {

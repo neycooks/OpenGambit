@@ -82,15 +82,15 @@ export default function SettingsPage() {
     setModelMsg(null);
     try {
       const res = await fetch("/api/nim/models", { headers: { "x-nim-key": settings.nimApiKey } });
-      const data = (await res.json().catch(() => ({}))) as { models?: string[]; total?: number; chatTotal?: number; freeEndpointsOnly?: boolean; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { models?: string[]; total?: number; chatTotal?: number; freeEndpointsOnly?: boolean; probed?: number; responsive?: number; error?: string };
       if (!res.ok) throw new Error(data.error ?? `Failed (${res.status})`);
       if (data.models?.length) {
         setModels(data.models);
         setModelMsg({
           type: "ok",
           text: data.freeEndpointsOnly
-            ? `Live fetch: ${data.models.length} FREE-endpoint chat model${data.models.length > 1 ? "s" : ""} available to your key (filtered live from ${data.total ?? "?"} hosted models). Pick one below — these cost no paid credits.`
-            : `Live fetch: ${data.models.length} chat models for your key (${data.total ?? "?"} hosted models total). None matched the known free-endpoint list, so the full live chat list is shown.`,
+            ? `Live fetch + probe: ${data.models.length} FREE-endpoint model${data.models.length > 1 ? "s" : ""} actually RESPOND to a test completion for your key (probed ${data.probed ?? "?"} live from ${data.total ?? "?"} hosted models${data.responsive !== undefined && data.responsive !== data.models.length ? ` — ${data.responsive} of those probed answered` : ""}). These are the only models shown.`
+            : `Live fetch + probe: ${data.models.length} chat model${data.models.length > 1 ? "s" : ""} responded to a test completion (probed ${data.probed ?? "?"} of ${data.chatTotal ?? "?"} chat models, ${data.total ?? "?"} hosted total). None matched the known free-endpoint list, so responsive live chat models are shown.`,
         });
       } else {
         setModelMsg({ type: "err", text: "NVIDIA returned no chat models for this key. Check the key, then try again — the curated list below still works." });
@@ -149,8 +149,20 @@ export default function SettingsPage() {
                 Get it from chat.deepseek.com → DevTools → Network → any <span className="og-mono">chat/completion</span> request →
                 copy the <span className="og-mono">Authorization: Bearer …</span> value. Stored only in this browser; sent only to
                 this app&apos;s <span className="og-mono">/api/deepseek/coach</span> route, which forwards it to chat.deepseek.com.
-                On your first DeepSeek question a chat session is created automatically; later questions continue that session
-                (media turns send <span className="og-mono">ref_file_ids</span> with <span className="og-mono">model_type: null</span>, as DeepSeek expects).
+                A <strong>new session is created automatically at the start of every new analysis</strong> (once), then the
+                completion is sent in it; further questions in the same analysis continue that session.
+                (Media turns send <span className="og-mono">ref_file_ids</span> with <span className="og-mono">model_type: null</span>, as DeepSeek expects.)
+              </p>
+            </div>
+            <div>
+              <label htmlFor="ds-cookie">DeepSeek Cookie header (required for the web API to accept requests)</label>
+              <textarea id="ds-cookie" value={settings.deepseekCookie} autoComplete="off" spellCheck={false}
+                placeholder="ds_session_id=…; cf_clearance=…; …"
+                onChange={(e) => update({ deepseekCookie: e.target.value.trim() })} style={{ minHeight: 70 }} />
+              <p className="og-muted og-small">
+                Same request in DevTools → <strong>Request Headers</strong> → copy the whole <span className="og-mono">Cookie:</span> value
+                (it contains your session + Cloudflare clearance cookies — without it DeepSeek usually returns an empty/blocked stream).
+                Stored only in this browser, forwarded only with your token to chat.deepseek.com. Refresh it whenever DeepSeek logs you out / the test says empty.
               </p>
             </div>
             <div className="og-row">
@@ -158,7 +170,7 @@ export default function SettingsPage() {
                 {settings.deepseekSessionId ? `Session: ${settings.deepseekSessionId.slice(0, 8)}…` : "No session yet — created on first question"}
               </span>
               <button type="button" className="og-btn og-btn-small og-btn-secondary"
-                onClick={() => update({ deepseekSessionId: "", deepseekParentMessageId: null })}>
+                onClick={() => update({ deepseekSessionId: "", deepseekParentMessageId: null, deepseekSessionKey: "" })}>
                 New DeepSeek session
               </button>
             </div>

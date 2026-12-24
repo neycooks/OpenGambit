@@ -10,6 +10,12 @@ export interface CoachContext {
   wholeGame?: boolean;
   /** DeepSeek media turns: attached file ids (sent as ref_file_ids). */
   refFileIds?: string[];
+  /**
+   * Identifies one analysis (e.g. the game id). When this changes, DeepSeek
+   * gets a brand-new session (created once at the first question of the new
+   * analysis, then completion continues in it).
+   */
+  sessionKey?: string;
 }
 
 const STYLE_INSTRUCTIONS: Record<string, string> = {
@@ -53,15 +59,22 @@ function buildPrompt(ctx: CoachContext, style: string): string {
 async function askDeepSeek(ctx: CoachContext, prompt: string): Promise<string> {
   const settings = loadSettings();
   if (!settings.deepseekToken) {
-    throw new Error("NO_KEY: Add your DeepSeek account auth token in Settings (coach provider: DeepSeek).");
+    throw new Error("NO_KEY: Add your DeepSeek account auth token (and Cookie) in Settings (coach provider: DeepSeek).");
   }
+  // New analysis (sessionKey changed) → no session id sent; the server creates
+  // a fresh session once, then immediately sends the completion in it.
+  const freshSession = !!ctx.sessionKey && ctx.sessionKey !== settings.deepseekSessionKey;
   const res = await fetch("/api/deepseek/coach", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-deepseek-token": settings.deepseekToken },
+    headers: {
+      "Content-Type": "application/json",
+      "x-deepseek-token": settings.deepseekToken,
+      "x-deepseek-cookie": settings.deepseekCookie,
+    },
     body: JSON.stringify({
       prompt,
-      chatSessionId: settings.deepseekSessionId || undefined,
-      parentMessageId: settings.deepseekParentMessageId,
+      chatSessionId: freshSession ? undefined : settings.deepseekSessionId || undefined,
+      parentMessageId: freshSession ? null : settings.deepseekParentMessageId,
       refFileIds: ctx.refFileIds ?? [],
       searchEnabled: true,
       thinkingEnabled: false,
@@ -78,6 +91,7 @@ async function askDeepSeek(ctx: CoachContext, prompt: string): Promise<string> {
       ...s,
       deepseekSessionId: data.chatSessionId ?? s.deepseekSessionId,
       deepseekParentMessageId: data.parentMessageId !== undefined ? data.parentMessageId : s.deepseekParentMessageId,
+      deepseekSessionKey: ctx.sessionKey ?? s.deepseekSessionKey,
     });
   }
   return data.text ?? "DeepSeek returned no text.";

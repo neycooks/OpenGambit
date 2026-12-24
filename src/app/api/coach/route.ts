@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const NIM_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 
@@ -10,6 +11,42 @@ const STYLE_PROMPTS: Record<string, string> = {
   socratic: "You are a Socratic chess coach. Explain the engine's verdict, then ask one question that makes the student find the idea themselves, then answer it briefly.",
   concise: "You are a concise chess coach. Short, dense answers: verdict first, best line second, one lesson third. No filler.",
 };
+
+/** Aggregate a streaming (text/event-stream) or plain-JSON NIM completion into text. */
+async function readNimCompletion(body: ReadableStream<Uint8Array>, contentType: string): Promise<string> {
+  if (!contentType.includes("text/event-stream")) {
+    const data = (await new Response(body).json().catch(() => ({}))) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    return data.choices?.[0]?.message?.content?.trim() ?? "";
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (value) buffer += decoder.decode(value, { stream: !done });
+    let idx: number;
+    while ((idx = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, idx).trim();
+      buffer = buffer.slice(idx + 1);
+      if (!line.startsWith("data:")) continue;
+      const jsonText = line.slice(5).trim();
+      if (!jsonText || jsonText === "[DONE]") continue;
+      try {
+        const parsed = JSON.parse(jsonText) as {
+          choices?: { delta?: { content?: string }; message?: { content?: string } }[];
+        };
+        const choice = parsed.choices?.[0];
+        if (typeof choice?.delta?.content === "string") text += choice.delta.content;
+        else if (typeof choice?.message?.content === "string") text += choice.message.content;
+      } catch { /* partial chunk, ignore */ }
+    }
+    if (done) break;
+  }
+  return text.trim();
+}
 
 export async function POST(req: NextRequest) {
   const apiKey = req.headers.get("x-nim-key") ?? process.env.NIM_API_KEY ?? "";
@@ -58,12 +95,14 @@ export async function POST(req: NextRequest) {
     : `Coach me on the focus move below: what did I miss, why is the engine's line better, and what general rule should I take away? 3 short paragraphs max.\n\n${contextParts.join("\n")}`;
 
   try {
+    // Streaming completions, per NVIDIA's recommended streaming shape:
+    // Accept: text/event-stream and stream: true in the payload.
     const res = await fetch(NIM_URL, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        Accept: "application/json",
+        Accept: "text/event-stream",
       },
       body: JSON.stringify({
         model,
@@ -72,22 +111,31 @@ export async function POST(req: NextRequest) {
           { role: "user", content: user },
         ],
         temperature: 0.4,
-        max_tokens: 900,
-        stream: false,
+        max_tokens: 1200,
+        stream: true,
       }),
     });
-    const data = (await res.json().catch(() => ({}))) as {
-      choices?: { message?: { content?: string } }[];
-      detail?: string;
-      error?: { message?: string };
-    };
-    if (!res.ok) {
-      const msg = data.error?.message ?? data.detail ?? `NVIDIA NIM error (${res.status})`;
+
+    if (!res.ok || !res.body) {
+      const raw = res.body ? await res.text() : "";
+      let msg = `NVIDIA NIM error (${res.status})`;
+      try {
+        const parsed = JSON.parse(raw) as { error?: { message?: string }; detail?: string };
+        msg = parsed.error?.message ?? parsed.detail ?? raw.slice(0, 300) ?? msg;
+      } catch {
+        if (raw.trim()) msg = raw.slice(0, 300);
+      }
       return NextResponse.json({ error: msg }, { status: res.status === 401 ? 401 : 502 });
     }
-    const text = data.choices?.[0]?.message?.content?.trim() ?? "";
-    if (!text) return NextResponse.json({ error: "The model returned an empty response. Try another model in Settings." }, { status: 502 });
-    return NextResponse.json({ text });
+
+    const text = await readNimCompletion(res.body, res.headers.get("content-type") ?? "");
+    if (!text) {
+      return NextResponse.json(
+        { error: `Model ${model} returned an empty streamed response. Try another model (re-fetch models in Settings to see only responsive ones).` },
+        { status: 502 },
+      );
+    }
+    return NextResponse.json({ text, streamed: true });
   } catch (err) {
     return NextResponse.json({ error: `Could not reach NVIDIA NIM: ${err instanceof Error ? err.message : "network error"}` }, { status: 502 });
   }

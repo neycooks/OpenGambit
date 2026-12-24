@@ -10,8 +10,11 @@ export interface Settings {
   nimModel: string;
   coachProvider: "nvidia" | "deepseek";
   deepseekToken: string;
+  deepseekCookie: string;
   deepseekSessionId: string;
   deepseekParentMessageId: number | null;
+  /** Game/analysis key the current DeepSeek session belongs to (fresh session per new analysis). */
+  deepseekSessionKey: string;
   coachStyle: "strict" | "friendly" | "socratic" | "concise";
   depth: number;
   boardTheme: BoardTheme;
@@ -28,8 +31,10 @@ export const DEFAULT_SETTINGS: Settings = {
   nimModel: "meta/llama-3.3-70b-instruct",
   coachProvider: "nvidia",
   deepseekToken: "",
+  deepseekCookie: "",
   deepseekSessionId: "",
   deepseekParentMessageId: null,
+  deepseekSessionKey: "",
   coachStyle: "friendly",
   depth: 14,
   boardTheme: "brown",
