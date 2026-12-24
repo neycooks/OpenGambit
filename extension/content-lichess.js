@@ -26,9 +26,9 @@
   async function getSiteUrl() {
     try {
       const stored = await chrome.storage.local.get(["ogSiteUrl"]);
-      return String(stored.ogSiteUrl || "http://localhost:3000").replace(/\/+$/, "");
+      return String(stored.ogSiteUrl || "https://open-gambit.vercel.app").replace(/\/+$/, "");
     } catch {
-      return "http://localhost:3000";
+      return "https://open-gambit.vercel.app";
     }
   }
 

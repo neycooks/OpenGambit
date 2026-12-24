@@ -35,7 +35,7 @@ npm run dev   # http://localhost:3000
 1. Open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**.
 2. **Load unpacked** → select the `extension/` folder in this repo.
 3. Open the extension popup and set your OpenGambit site URL
-   (default `http://localhost:3000`; use your deployed URL in production).
+   (default `https://open-gambit.vercel.app` — the live site; change only for local dev).
 4. Finish a game on Chess.com or Lichess — the OpenGambit button appears under
    the native analysis controls. Click it to open the game here.
 

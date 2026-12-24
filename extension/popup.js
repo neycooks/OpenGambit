@@ -1,4 +1,4 @@
-const DEFAULT_SITE = "http://localhost:3000";
+const DEFAULT_SITE = "https://open-gambit.vercel.app";
 const input = document.getElementById("siteUrl");
 const statusEl = document.getElementById("status");
 

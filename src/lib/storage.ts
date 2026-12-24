@@ -27,7 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   boardTheme: "brown",
   chesscomUsername: "",
   lichessUsername: "",
-  siteUrl: "",
+  siteUrl: "https://open-gambit.vercel.app",
 };
 
 export function loadSettings(): Settings {
@@ -150,6 +150,53 @@ export function saveAnalyzedGame(game: {
 export function clearSavedData() {
   localStorage.removeItem(SAVED_KEY);
   localStorage.removeItem(DB_KEY);
+}
+
+/* ---------------- Connected profiles (Chess.com / Lichess) ---------------- */
+
+const PROFILES_KEY = "opengambit.profiles.v1";
+
+export interface ProfileSummary {
+  source: "chess.com" | "lichess";
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  countryCode: string;
+  countryName: string;
+  title: string;
+  url: string;
+  followers?: number;
+  location?: string;
+  bio?: string;
+  ratings: { label: string; rating: number; games?: number }[];
+  fetchedAt: string;
+}
+
+export function loadProfiles(): ProfileSummary[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(PROFILES_KEY);
+    return raw ? (JSON.parse(raw) as ProfileSummary[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveProfile(profile: ProfileSummary): ProfileSummary[] {
+  const existing = loadProfiles().filter((p) => p.source !== profile.source);
+  const next = [profile, ...existing];
+  try {
+    localStorage.setItem(PROFILES_KEY, JSON.stringify(next));
+  } catch { /* quota */ }
+  return next;
+}
+
+export function removeProfile(source: ProfileSummary["source"]): ProfileSummary[] {
+  const next = loadProfiles().filter((p) => p.source !== source);
+  try {
+    localStorage.setItem(PROFILES_KEY, JSON.stringify(next));
+  } catch { /* ignore */ }
+  return next;
 }
 
 /* ---------------- Game database (En Croissant-style) ---------------- */

@@ -25,15 +25,15 @@
   <p class="sub">After a game on Chess.com or Lichess, click <em>Analyse with OpenGambit</em> to open full Stockfish analysis — every move rated, with coaching.</p>
 
   <label for="siteUrl">OpenGambit site URL</label>
-  <input id="siteUrl" type="url" placeholder="http://localhost:3000" />
+  <input id="siteUrl" type="url" placeholder="https://open-gambit.vercel.app" />
   <button id="saveBtn" type="button">Save site URL</button>
   <button id="openBtn" type="button" class="secondary">Open OpenGambit</button>
   <button id="importBtn" type="button" class="secondary">Open import page</button>
 
   <div class="status" id="status">Checking…</div>
   <p class="hint">
-    Dev default: <span style="font-family:monospace">http://localhost:3000</span>. If you deploy the site (e.g. Vercel),
-    put that URL here too. This popup and the site Settings page should use the same URL.
+    Live default: <span style="font-family:monospace">https://open-gambit.vercel.app</span>. This popup and the
+    site Settings page should use the same URL so the button opens your connected coach, database and settings.
   </p>
   <script src="popup.js"></script>
 </body>

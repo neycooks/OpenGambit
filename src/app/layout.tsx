@@ -4,6 +4,7 @@ import Sidebar from "@/components/Sidebar";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  icons: { icon: "/chess-svgs/web-images/favicon.svg" },
   title: "OpenGambit — Chess Coach & Game Analysis",
   description:
     "Import games from Chess.com and Lichess. Every move rated by Stockfish, best alternatives, opening knowledge, and a coach that teaches you from your mistakes.",

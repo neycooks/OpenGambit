@@ -15,8 +15,8 @@ Manifest V3 extension. After a finished game it injects an
 2. Enable **Developer mode** (top-right).
 3. **Load unpacked** → select this `extension/` folder.
 4. Click the OpenGambit toolbar icon → set your **site URL**
-   (default `http://localhost:3000`; use your deployed URL when the site is on
-   Vercel) → **Save site URL**.
+   (default `https://open-gambit.vercel.app` — the live site; change only for
+   local dev) → **Save site URL**.
 
 ## Use
 

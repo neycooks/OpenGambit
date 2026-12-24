@@ -5,7 +5,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   try {
     const stored = await chrome.storage.local.get(["ogSiteUrl"]);
     if (!stored.ogSiteUrl) {
-      await chrome.storage.local.set({ ogSiteUrl: "http://localhost:3000" });
+      await chrome.storage.local.set({ ogSiteUrl: "https://open-gambit.vercel.app" });
     }
   } catch {
     /* storage unavailable in some contexts — popup falls back to the default */

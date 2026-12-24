@@ -8,6 +8,7 @@
     "https://www.chess.com/*",
     "https://api.chess.com/*",
     "https://lichess.org/*",
+    "https://open-gambit.vercel.app/*",
     "http://localhost:3000/*",
     "https://*.vercel.app/*"
   ],

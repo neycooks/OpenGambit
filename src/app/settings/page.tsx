@@ -2,7 +2,19 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { DEFAULT_SETTINGS, clearSavedData, loadSettings, saveSettings, type Settings } from "@/lib/storage";
+import { DEFAULT_SETTINGS, clearSavedData, loadProfiles, loadSettings, removeProfile, saveProfile, saveSettings, type ProfileSummary, type Settings } from "@/lib/storage";
+import { fetchChessComProfile, fetchLichessProfile, flagEmoji } from "@/lib/profiles";
+
+function ProfileAvatar({ profile }: { profile: ProfileSummary }) {
+  const [failed, setFailed] = useState(false);
+  if (!profile.avatarUrl || failed) {
+    return <span className="og-avatar-fallback" style={{ width: 56, height: 56, fontSize: 22 }} aria-hidden>{profile.username.slice(0, 1).toUpperCase()}</span>;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className="og-avatar" style={{ width: 56, height: 56 }} src={profile.avatarUrl} alt={`${profile.username} avatar`} onError={() => setFailed(true)} referrerPolicy="no-referrer" />
+  );
+}
 
 const CURATED_MODELS = [
   "meta/llama-3.3-70b-instruct",
@@ -26,10 +38,32 @@ export default function SettingsPage() {
   const [modelMsg, setModelMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const [connecting, setConnecting] = useState<"chess.com" | "lichess" | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   useEffect(() => {
     setSettings(loadSettings());
+    setProfiles(loadProfiles());
   }, []);
+
+  async function connectProfile(source: "chess.com" | "lichess") {
+    setConnecting(source);
+    setProfileError(null);
+    try {
+      const username = source === "chess.com" ? settings.chesscomUsername : settings.lichessUsername;
+      const profile = source === "chess.com" ? await fetchChessComProfile(username) : await fetchLichessProfile(username);
+      setProfiles(saveProfile(profile));
+    } catch (e) {
+      setProfileError(e instanceof Error ? e.message : "Could not connect that profile.");
+    } finally {
+      setConnecting(null);
+    }
+  }
+
+  function disconnectProfile(source: "chess.com" | "lichess") {
+    setProfiles(removeProfile(source));
+  }
 
   function update(patch: Partial<Settings>) {
     setSettings((s) => {
@@ -192,27 +226,84 @@ export default function SettingsPage() {
       </section>
 
       <section className="og-panel og-stack" aria-label="Profile">
-        <h2 style={{ margin: 0 }}>Profiles</h2>
+        <h2 style={{ margin: 0 }}>Your profiles</h2>
+        <p className="og-muted" style={{ margin: 0 }}>
+          Enter your Chess.com and/or Lichess username and connect. OpenGambit fetches your public profile —
+          avatar, flag, title and ratings — and shows it in the sidebar. Public API only: no password, no login,
+          and your recent games load straight into the Dashboard and Database.
+        </p>
         <div className="og-grid-2">
           <div>
             <label htmlFor="cc-user">Chess.com username</label>
             <input id="cc-user" value={settings.chesscomUsername} onChange={(e) => update({ chesscomUsername: e.target.value })} placeholder="Your Chess.com username" autoComplete="off" />
+            <button type="button" className="og-btn og-btn-small" style={{ marginTop: 8 }} disabled={!settings.chesscomUsername.trim() || connecting === "chess.com"} onClick={() => void connectProfile("chess.com")}>
+              {connecting === "chess.com" ? "Connecting…" : profiles.some((p) => p.source === "chess.com") ? "Refresh Chess.com profile" : "Connect Chess.com"}
+            </button>
           </div>
           <div>
             <label htmlFor="li-user">Lichess username</label>
             <input id="li-user" value={settings.lichessUsername} onChange={(e) => update({ lichessUsername: e.target.value })} placeholder="Your Lichess username" autoComplete="off" />
+            <button type="button" className="og-btn og-btn-small" style={{ marginTop: 8 }} disabled={!settings.lichessUsername.trim() || connecting === "lichess"} onClick={() => void connectProfile("lichess")}>
+              {connecting === "lichess" ? "Connecting…" : profiles.some((p) => p.source === "lichess") ? "Refresh Lichess profile" : "Connect Lichess"}
+            </button>
           </div>
         </div>
-        <p className="og-muted og-small" style={{ margin: 0 }}>Used to pre-fill the Dashboard recent-games loader.</p>
+        {profileError && <div className="og-error" role="alert">{profileError}</div>}
+
+        {profiles.length === 0 ? (
+          <p className="og-muted og-small" style={{ margin: 0 }}>No profile connected yet — your sidebar will show a “Connect profile” card until you do.</p>
+        ) : (
+          <div className="og-grid-2">
+            {profiles.map((p) => {
+              const flag = flagEmoji(p.countryCode);
+              return (
+                <div key={p.source} className="og-panel" style={{ background: "#241f1c" }}>
+                  <div className="og-row" style={{ alignItems: "flex-start" }}>
+                    <ProfileAvatar profile={p} />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="og-row" style={{ gap: 6 }}>
+                        <strong>{flag ? `${flag} ` : ""}{p.title ? `${p.title} ` : ""}{p.displayName}</strong>
+                        <span className="og-chip">{p.source}</span>
+                        {p.countryName && <span className="og-chip">{p.countryName}</span>}
+                        {p.location && <span className="og-chip">{p.location}</span>}
+                      </div>
+                      <div className="og-muted og-small" style={{ marginTop: 4 }}>
+                        @{p.username}
+                        {p.followers !== undefined ? ` • ${p.followers.toLocaleString()} followers` : ""}
+                        {p.bio ? ` • ${p.bio}` : ""}
+                      </div>
+                      {p.ratings.length > 0 && (
+                        <div className="og-row" style={{ marginTop: 8 }}>
+                          {p.ratings.map((r) => (
+                            <span key={r.label} className="og-chip">{r.label} <strong>{r.rating}</strong></span>
+                          ))}
+                        </div>
+                      )}
+                      <div className="og-row" style={{ marginTop: 10 }}>
+                        <a href={p.url} target="_blank" rel="noreferrer" className="og-btn og-btn-small og-btn-secondary">View profile</a>
+                        <button type="button" className="og-btn og-btn-small og-btn-danger" onClick={() => disconnectProfile(p.source)}>Disconnect</button>
+                      </div>
+                      <div className="og-muted og-small" style={{ marginTop: 6 }}>
+                        Connected {new Date(p.fetchedAt).toLocaleDateString()}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <section className="og-panel og-stack" aria-label="Extension">
         <h2 style={{ margin: 0 }}>Browser extension</h2>
         <div>
           <label htmlFor="site-url">This site&apos;s URL (for the extension button)</label>
-          <input id="site-url" value={settings.siteUrl} onChange={(e) => update({ siteUrl: e.target.value })} placeholder="http://localhost:3000  (dev) — or your deployed URL" className="og-mono" />
+          <input id="site-url" value={settings.siteUrl} onChange={(e) => update({ siteUrl: e.target.value })} placeholder="https://open-gambit.vercel.app" className="og-mono" />
           <p className="og-muted og-small">
-            The extension has its <strong>own</strong> site-URL field in its popup — set the same URL there.
+            Live site: <span className="og-mono">https://open-gambit.vercel.app</span> — this is the extension&apos;s
+            default. The extension also has its <strong>own</strong> site-URL field in its popup; keep both pointing here
+            so the button, your connected profiles, database and settings all stay in sync in this browser.
             After a game on Chess.com (button under the Analysis button) or Lichess (button under the game controls),
             clicking it opens <span className="og-mono">/analysis</span> here with the PGN captured.
           </p>
