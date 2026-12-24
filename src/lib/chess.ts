@@ -135,19 +135,26 @@ export function classifyMove(args: {
   bestUci: string;
   evalBeforeForMover: number;
   evalAfterForMover: number;
+  /** Eval of the runner-up move for the mover (same search), null if only one line. */
+  secondBestEvalForMover?: number | null;
   fenBefore: string;
   fenAfter: string;
 }): { rating: Rating; symbol: string; label: string } {
   const { cpLoss, isBook, fenBefore, fenAfter } = args;
   if (isBook) return { rating: "book", symbol: "", label: "Book" };
   const loss = Math.max(0, Math.round(cpLoss));
-  // Brilliant: stays clearly fine while giving up material, or is the only move that doesn't lose.
+  // Walking into mate is always a blunder (chess.com-style), whatever the cp math says.
+  if (args.evalAfterForMover <= -9000) return { rating: "blunder", symbol: "??", label: "Blunder" };
   const materialDiffWhite = materialBalance(fenAfter) - materialBalance(fenBefore);
   const moverIsWhite = fenBefore.includes(" w ");
   const moverMaterialChange = moverIsWhite ? materialDiffWhite : -materialDiffWhite;
   const sacrificed = moverMaterialChange <= -300;
-  const onlyMove = loss <= 10 && args.evalBeforeForMover > -120 && args.evalAfterForMover > -120;
-  if (loss <= 10 && sacrificed && Math.abs(args.evalAfterForMover) < 150)
+  // Only-move detection from the same search: runner-up is much worse.
+  const gap = args.secondBestEvalForMover != null ? args.evalBeforeForMover - args.secondBestEvalForMover : null;
+  const onlyMove = gap !== null && gap >= 100;
+  if (loss <= 10 && sacrificed && Math.abs(args.evalAfterForMover) < 200)
+    return { rating: "brilliant", symbol: "!!", label: "Brilliant" };
+  if (loss <= 10 && onlyMove && gap !== null && gap >= 150)
     return { rating: "brilliant", symbol: "!!", label: "Brilliant" };
   if (loss <= 5) return { rating: "best", symbol: "!", label: "Best move" };
   if (loss <= 10 && onlyMove) return { rating: "great", symbol: "!", label: "Great move" };

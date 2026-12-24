@@ -60,19 +60,19 @@ h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 800; line-height
 .og-panel h2, .og-panel h3 { font-size: 17px; }
 
 /* ---------- shell ---------- */
-.og-shell { display: block; min-height: 100vh; padding-left: 68px; }
+.og-shell { display: block; min-height: 100vh; padding-left: 60px; }
 .og-main { min-width: 0; padding: 22px 26px 60px; max-width: 1360px; margin: 0 auto; width: 100%; }
 
-/* Hover-expanding sidebar: collapsed rail (68px) by default, expands to 212px
+/* Hover-expanding sidebar: collapsed rail (60px) by default, expands to 204px
    over the content on hover without pushing the layout. */
 .og-sidebar {
-  width: 68px; background: var(--sidebar);
+  width: 60px; background: var(--sidebar);
   display: flex; flex-direction: column;
   position: fixed; left: 0; top: 0; height: 100vh; padding: 16px 10px;
   overflow: hidden; z-index: 80;
   transition: width .18s cubic-bezier(0,0,.2,1), box-shadow .18s cubic-bezier(0,0,.2,1);
 }
-.og-sidebar:hover { width: 212px; box-shadow: 0 0 44px rgba(0,0,0,.5); }
+.og-sidebar:hover { width: 204px; box-shadow: 0 0 44px rgba(0,0,0,.5); }
 .og-sidebar .og-logo-text,
 .og-sidebar .og-nav-label,
 .og-sidebar .og-foot-label,
@@ -116,8 +116,6 @@ h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 800; line-height
 .og-foot-item.og-active { background: rgba(255,255,255,.10); color: #fff; }
 .og-nim-status { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-family: var(--font-display); font-weight: 700; color: #939291; padding: 4px 10px; }
 .og-nim-status:hover { color: #d8d3ca; }
-.og-dot-status { width: 8px; height: 8px; border-radius: 50%; background: #6b6660; flex: none; }
-.og-dot-status.og-on { background: var(--green); }
 .og-sidebar-note { font-size: 11.5px; color: var(--faint); margin: 4px 0 0; padding: 0 10px; line-height: 1.4; }
 .og-profile-card {
   display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: var(--radius);
@@ -272,7 +270,6 @@ h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 800; line-height
   display: flex; gap: 6px; align-items: center; max-width: 640px;
   background: var(--panel); border-radius: var(--radius); padding: 8px; margin-top: 10px;
 }
-.og-transport .og-ctrl-btn { min-height: 44px; min-width: 52px; font-size: 16px; }
 .og-transport-counter { flex: 1; text-align: center; font-family: var(--font-display); font-weight: 800; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .og-transport-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 2px; }
 .og-viewbar {
@@ -280,10 +277,23 @@ h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 800; line-height
   background: var(--panel); border-radius: var(--radius); padding: 10px 12px; margin-top: 8px;
 }
 .og-ctrl-btn {
-  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
-  border-radius: 6px; padding: 8px 13px; font-weight: 700;
+  /* Grey secondary style (same family as .og-btn-secondary). */
+  background: linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.05) 100%);
+  color: rgba(255,255,255,.85); border: none;
+  border-radius: 6px; padding: 8px 13px;
+  font-family: var(--font-display); font-weight: 800;
+  box-shadow: inset 0 1px 0 0 rgba(255,255,255,.08), 0 1px 2px 0 rgba(0,0,0,.14), 0 2px 4px 0 rgba(0,0,0,.10);
+  text-shadow: 0 1px 0 rgba(0,0,0,.10);
+  transition: background-color .15s cubic-bezier(0,0,.2,1), box-shadow .15s cubic-bezier(0,0,.2,1), color .15s;
 }
-.og-ctrl-btn:hover:not(:disabled) { background: #44403b; }
+.og-ctrl-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.05) 100%), linear-gradient(180deg, rgba(255,255,255,.05) 0%, transparent 100%);
+  box-shadow: inset 0 1px 0 0 rgba(255,255,255,.14), 0 1px 2px 0 rgba(0,0,0,.14), 0 2px 4px 0 rgba(0,0,0,.10);
+  color: #fff;
+}
+.og-ctrl-btn:active:not(:disabled) {
+  background: linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.02) 100%);
+}
 .og-ctrl-btn:disabled { opacity: .4; cursor: default; }
 
 .og-movetable { border: 1px solid #211f1d; border-radius: var(--radius); overflow: hidden; background: var(--panel); }

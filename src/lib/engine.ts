@@ -127,23 +127,47 @@ export class StockfishEngine {
     }
   }
 
+  private searchChain: Promise<unknown> = Promise.resolve();
+
   async analyze(fen: string, opts: { depth: number; multipv?: number }): Promise<EngineLine[]> {
     if (this.source === "lite" || !this.worker) return liteAnalyze(fen, opts.multipv ?? 1);
+    // Serialize searches: overlapping searches cross-contaminate info lines and
+    // produce random-looking evals (especially on re-analyse / fast clicking).
+    const task = this.searchChain.then(() => this.runAnalyze(fen, opts));
+    this.searchChain = task.catch(() => {});
+    return task;
+  }
+
+  private runAnalyze(fen: string, opts: { depth: number; multipv?: number }): Promise<EngineLine[]> {
     const multipv = opts.multipv ?? 3;
     this.currentFen = fen;
     this.currentDepth = opts.depth;
     this.lineBuffer = new Map();
     return new Promise((resolve) => {
       let settled = false;
-      const finish = () => {
+      const fallback = () => liteAnalyzeSync(fen, multipv);
+      const finish = (timedOut: boolean) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        const lines = [...this.lineBuffer.values()].sort((a, b) => a.multipv - b.multipv);
-        resolve(lines.length ? lines : liteAnalyzeSync(fen, multipv));
+        const lines = sortLinesForMover([...this.lineBuffer.values()], fen);
+        if (!timedOut) {
+          this.onBestMove = null;
+          resolve(lines.length ? lines : fallback());
+          return;
+        }
+        // Timeout: stop the running search and wait for its bestmove before
+        // resolving, so stale info lines cannot leak into the next search.
+        this.worker!.postMessage("stop");
+        const t2 = setTimeout(() => resolve(fallback()), 3000);
+        this.onBestMove = () => {
+          clearTimeout(t2);
+          this.onBestMove = null;
+          resolve(fallback());
+        };
       };
-      const timer = setTimeout(finish, 15000);
-      this.onBestMove = finish;
+      const timer = setTimeout(() => finish(true), 15000);
+      this.onBestMove = () => finish(false);
       this.worker!.postMessage(`setoption name MultiPV value ${multipv}`);
       this.worker!.postMessage("setoption name Hash value 64");
       this.worker!.postMessage(`position fen ${fen}`);
@@ -173,6 +197,23 @@ export function uciToSan(fen: string, ucis: string[]): string[] {
     }
   }
   return out;
+}
+
+/** Order engine lines the way chess.com does: best for the side to move first,
+ * then by score (descending for that side), with a deterministic tie-break on
+ * the first move. Keeps best move / alternatives stable and accurate. */
+function sortLinesForMover(lines: EngineLine[], fen: string): EngineLine[] {
+  const turn = fen.split(" ")[1];
+  const sign = turn === "w" ? 1 : -1;
+  return [...lines].sort((a, b) => {
+    const av = sign * a.scoreWhite;
+    const bv = sign * b.scoreWhite;
+    if (av !== bv) return bv - av;
+    const au = a.pvUci[0] ?? "";
+    const bu = b.pvUci[0] ?? "";
+    if (au !== bu) return au < bu ? -1 : 1;
+    return a.multipv - b.multipv;
+  });
 }
 
 /** Fallback 2-ply evaluation. Used only if Stockfish cannot load. */
@@ -271,15 +312,6 @@ export async function analyzeGame(
     const linesBefore = await getLines(ply.fenBefore, 3);
     const bestLine = linesBefore[0];
     const played = ply.san;
-    const linesAfter = await getLines(ply.fenAfter, 1);
-    const evalAfter = linesAfter[0]?.scoreWhite ?? (bestLine?.scoreWhite ?? 0);
-    const bestEvalForMover = bestLine ? moverSign * bestLine.scoreWhite : moverSign * evalAfter;
-    const afterForMover = moverSign * evalAfter;
-    let cpLoss = bestEvalForMover - afterForMover;
-    if (Math.abs(bestEvalForMover) > 9000 || Math.abs(afterForMover) > 9000) {
-      cpLoss = Math.abs(afterForMover) >= 9000 && afterForMover < 0 ? 1000 : Math.max(0, cpLoss);
-    }
-    cpLoss = Math.max(0, Math.min(1000, cpLoss));
 
     const alternatives: AnalyzedMove["alternatives"] = linesBefore.slice(0, 3).map((l) => ({
       uci: l.pvUci[0] ?? "",
@@ -288,6 +320,25 @@ export async function analyzeGame(
       pvSan: l.pvSan,
     }));
 
+    // Same-search comparison (like chess.com): if the played move is one of the
+    // engine's top lines, cp-loss comes from THAT search — no second-search
+    // noise. Played == best therefore always yields exactly 0 loss.
+    const playedAlt = alternatives.find((a) => a.uci === ply.uci);
+    let evalAfter: number;
+    if (playedAlt) {
+      evalAfter = playedAlt.evalWhite;
+    } else {
+      const linesAfter = await getLines(ply.fenAfter, 1);
+      evalAfter = linesAfter[0]?.scoreWhite ?? (bestLine?.scoreWhite ?? 0);
+    }
+    const bestEvalForMover = bestLine ? moverSign * bestLine.scoreWhite : moverSign * evalAfter;
+    const afterForMover = moverSign * evalAfter;
+    let cpLoss = bestEvalForMover - afterForMover;
+    if (Math.abs(bestEvalForMover) > 9000 || Math.abs(afterForMover) > 9000) {
+      cpLoss = Math.abs(afterForMover) >= 9000 && afterForMover < 0 ? 1000 : Math.max(0, cpLoss);
+    }
+    cpLoss = Math.max(0, Math.min(1000, cpLoss));
+
     const { rating, symbol, label } = classifyMove({
       cpLoss,
       isBook,
@@ -295,6 +346,7 @@ export async function analyzeGame(
       bestUci: bestLine?.pvUci[0] ?? ply.uci,
       evalBeforeForMover: bestEvalForMover,
       evalAfterForMover: afterForMover,
+      secondBestEvalForMover: alternatives[1] ? moverSign * alternatives[1].evalWhite : null,
       fenBefore: ply.fenBefore,
       fenAfter: ply.fenAfter,
     });

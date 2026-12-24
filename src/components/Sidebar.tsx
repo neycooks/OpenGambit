@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { IconBoltFilled, IconSettingsFilled } from "@tabler/icons-react";
+import { IconBellFilled, IconSettingsFilled } from "@tabler/icons-react";
 import { loadProfiles, loadSettings, type ProfileSummary } from "@/lib/storage";
 import { flagEmoji } from "@/lib/profiles";
 
@@ -94,13 +94,12 @@ export default function Sidebar() {
         )}
 
         <Link href="/settings" className={`og-foot-item${pathname?.startsWith("/settings") ? " og-active" : ""}`}>
-          <IconSettingsFilled size={22} color="#939291" aria-hidden />
+          <IconSettingsFilled size={36} color="#939291" aria-hidden />
           <span className="og-foot-label">Settings</span>
         </Link>
-        <Link href="/settings" className="og-nim-status" title="NVIDIA NIM coach — manage your API key in Settings">
-          <IconBoltFilled size={18} color="#939291" aria-hidden />
-          <span className={`og-dot-status${hasKey ? " og-on" : ""}`} />
-          <span className="og-nim-label">{hasKey ? "AI coach connected" : "Add NIM key for AI coach"}</span>
+        <Link href="/settings" className="og-nim-status" title="AI coach — manage your provider key in Settings">
+          <IconBellFilled size={20} color="#939291" aria-hidden />
+          <span className="og-nim-label">{hasKey ? "AI coach connected" : "Add coach key"}</span>
         </Link>
         <p className="og-sidebar-note">
           Engine analysis runs in your browser. Your API key is only sent to NVIDIA when you ask the coach.
