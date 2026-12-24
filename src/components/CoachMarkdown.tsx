@@ -3,8 +3,8 @@
 import type { ReactNode } from "react";
 
 /**
- * Minimal, safe Markdown subset for coach replies: **bold**, *italic*,
- * `code`, # headings, -/*/• bullet lists, numbered lists, paragraphs.
+ * Minimal, safe Markdown subset for coach replies: bold, italic, inline code,
+ * headings, dash/star/bullet lists, numbered lists, paragraphs.
  * Rendered as React nodes (never innerHTML), so model output cannot inject markup.
  */
 function renderInline(text: string, keyPrefix: string): ReactNode[] {

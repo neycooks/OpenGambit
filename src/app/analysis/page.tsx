@@ -13,7 +13,7 @@ import { StockfishEngine, analyzeGame, type EngineLine } from "@/lib/engine";
 import { askCoach } from "@/lib/coach";
 import { fenToAscii, renderBoardImage } from "@/lib/boardImage";
 import { SAMPLE_GAMES } from "@/lib/sources";
-import { gameIdFromPgn, loadSettings, saveAnalyzedGame, type BoardTheme } from "@/lib/storage";
+import { gameIdFromPgn, loadProfiles, loadSettings, saveAnalyzedGame, type BoardTheme } from "@/lib/storage";
 
 const RATING_BADGE: Record<string, string> = {
   brilliant: "!!", great: "!", best: "!", excellent: "✓", good: "=", inaccuracy: "?!", mistake: "?", blunder: "??", book: "▪",
@@ -45,7 +45,7 @@ function AnalysisInner() {
   const [coachAnswers, setCoachAnswers] = useState<Record<string, string>>({});
   const [coachBusy, setCoachBusy] = useState<string | null>(null);
   const [coachErrors, setCoachErrors] = useState<Record<string, string>>({});
-  const [showBestArrow, setShowBestArrow] = useState(true);
+  const [arrowScope, setArrowScope] = useState<"yours" | "all" | "off">("yours");
   const [exploreFen, setExploreFen] = useState<string | null>(null);
   const [exploreLine, setExploreLine] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
@@ -59,6 +59,10 @@ function AnalysisInner() {
   useEffect(() => {
     setDepth(loadSettings().depth || 14);
     setBoardTheme(loadSettings().boardTheme || "brown");
+    try {
+      const savedScope = localStorage.getItem("opengambit.arrowScope");
+      if (savedScope === "yours" || savedScope === "all" || savedScope === "off") setArrowScope(savedScope);
+    } catch { /* ignore */ }
   }, []);
 
   useEffect(() => {
@@ -90,11 +94,32 @@ function AnalysisInner() {
     return uci ? uciToSquares(uci) : null;
   }, [game, plyIndex, exploreFen]);
 
-  const bestArrow = useMemo(() => {
-    if (!showBestArrow || exploreFen) return null;
-    if (currentMove && currentMove.bestUci !== currentMove.uci) return uciToSquares(currentMove.bestUci);
+  // Which colour is "you" in this game? Match your connected Chess.com/Lichess
+  // usernames (Settings/profiles) against the PGN White/Black headers.
+  const detectUserColor = (g: ParsedGame): "w" | "b" | null => {
+    const settings = loadSettings();
+    const names = [
+      settings.chesscomUsername,
+      settings.lichessUsername,
+      ...loadProfiles().map((p) => p.username),
+      ...loadProfiles().map((p) => p.displayName),
+    ].map((n) => n.trim().toLowerCase()).filter(Boolean);
+    const white = (g.headers["White"] ?? "").trim().toLowerCase();
+    const black = (g.headers["Black"] ?? "").trim().toLowerCase();
+    if (white && names.includes(white)) return "w";
+    if (black && names.includes(black)) return "b";
     return null;
-  }, [showBestArrow, currentMove, exploreFen]);
+  };
+  const userColor = useMemo(() => (game ? detectUserColor(game) : null), [game]);
+  const yourColor: "w" | "b" = userColor ?? "w";
+
+  const bestArrow = useMemo(() => {
+    if (arrowScope === "off" || exploreFen) return null;
+    if (!currentMove || currentMove.bestUci === currentMove.uci) return null;
+    // Default: arrows only on YOUR moves, never the opponent's.
+    if (arrowScope === "yours" && currentMove.color !== yourColor) return null;
+    return uciToSquares(currentMove.bestUci);
+  }, [arrowScope, currentMove, exploreFen, yourColor]);
 
   const beginAnalysis = useCallback(async () => {
     if (!game || running) return;
@@ -228,7 +253,11 @@ function AnalysisInner() {
           orientation,
           theme: boardTheme,
           lastMove: move ? uciToSquares(move.uci) : lastMoveSquares,
-          arrow: move && move.bestUci !== move.uci ? uciToSquares(move.bestUci) : null,
+          arrow:
+            move && move.bestUci !== move.uci &&
+            (arrowScope === "all" || (arrowScope === "yours" && move.color === (detectUserColor(game) ?? "w")))
+              ? uciToSquares(move.bestUci)
+              : null,
         });
       } catch { /* screenshot is best-effort; ASCII board below still reaches the coach */ }
       const common = {
@@ -418,9 +447,21 @@ function AnalysisInner() {
             <button type="button" className="og-btn og-btn-small og-btn-secondary" onClick={() => void beginAnalysis()} disabled={running || !game.plies.length}>
               {results.length ? "Re-analyse" : "Analyse game"}
             </button>
-            <label className="og-row og-small" style={{ margin: 0, color: "var(--text)" }}>
-              <input type="checkbox" checked={showBestArrow} onChange={(e) => setShowBestArrow(e.target.checked)} style={{ width: "auto" }} />
-              Show best-move arrow
+            <label style={{ margin: 0 }}>Best-move arrow
+              <select
+                value={arrowScope}
+                onChange={(e) => {
+                  const v = e.target.value as "yours" | "all" | "off";
+                  setArrowScope(v);
+                  try { localStorage.setItem("opengambit.arrowScope", v); } catch { /* ignore */ }
+                }}
+                style={{ width: 150, marginLeft: 8 }}
+                title={userColor ? `Detected you as ${userColor === "w" ? "White" : "Black"} from your connected profile` : "No profile match in this game — arrows default to White's moves. Connect your Chess.com/Lichess username in Settings so we know your colour."}
+              >
+                <option value="yours">Your moves only ({yourColor === "w" ? "White" : "Black"})</option>
+                <option value="all">All moves</option>
+                <option value="off">Off</option>
+              </select>
             </label>
             <button type="button" className="og-btn og-btn-small og-btn-secondary" onClick={() => { navigator.clipboard?.writeText(game.pgn).then(() => setCopied(true)).catch(() => {}); }}>
               {copied ? "PGN copied ✓" : "Copy PGN"}
@@ -428,7 +469,7 @@ function AnalysisInner() {
             <Link href="/import" className="og-btn og-btn-small og-btn-secondary">Import another</Link>
           </div>
           <p className="og-muted og-small" style={{ maxWidth: 640 }}>
-            Blue ring + arrow = the engine&apos;s best move in the position before the played move. Click any piece to explore your own alternatives.
+            Blue arrow = the engine&apos;s best move in the position before the played move — shown on your moves only by default (never the opponent&apos;s). Click any piece to explore your own alternatives.
           </p>
         </div>
 
