@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import type { BoardTheme } from "@/lib/storage";
 
@@ -57,6 +57,13 @@ export default function ChessBoard({
     return { board: chess.board(), checkSquare: check };
   }, [fen]);
 
+  // ---- Slide animation (chess.com-style): diff previous board vs new board,
+  // pair moved pieces source->dest (handles captures, castling rook, promotion,
+  // and stepping backwards), slide them over ~190ms.
+  interface SlidePiece { key: string; src: string; fromC: number; fromR: number; toC: number; toR: number; started: boolean }
+  const [slidePieces, setSlidePieces] = useState<SlidePiece[]>([]);
+  const prevFenRef = useRef<string | null>(null);
+
   const ranks = orientation === "w" ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
   const files = orientation === "w" ? FILES : [...FILES].reverse();
   const targetSet = useMemo(() => new Set(legalTargets), [legalTargets]);
@@ -98,6 +105,78 @@ export default function ChessBoard({
     return { linePoints, head };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrow, orientation]);
+
+  useEffect(() => {
+    const prevFen = prevFenRef.current;
+    prevFenRef.current = fen;
+    if (!prevFen || prevFen === fen) return;
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let prevBoard: ReturnType<Chess["board"]>;
+    try {
+      prevBoard = new Chess(prevFen).board();
+    } catch {
+      return;
+    }
+    type PieceOn = { square: string; color: string; type: string };
+    const toPieces = (b: typeof board): PieceOn[] => {
+      const out: PieceOn[] = [];
+      for (let r = 0; r < 8; r++)
+        for (let f = 0; f < 8; f++) {
+          const sq = b[r][f];
+          if (sq) out.push({ square: `${FILES[f]}${8 - r}`, color: sq.color, type: sq.type });
+        }
+      return out;
+    };
+    const prevPieces = toPieces(prevBoard);
+    const newPieces = toPieces(board);
+    const newBySquare = new Map(newPieces.map((p) => [p.square, p]));
+    const prevBySquare = new Map(prevPieces.map((p) => [p.square, p]));
+    const sources = prevPieces.filter((p) => {
+      const n = newBySquare.get(p.square);
+      return !n || n.color !== p.color || n.type !== p.type;
+    });
+    const dests = newPieces.filter((p) => {
+      const o = prevBySquare.get(p.square);
+      return !o || o.color !== p.color || o.type !== p.type;
+    });
+    if (!sources.length || !dests.length) return;
+    const used = new Set<string>();
+    const pairs: { from: PieceOn; to: PieceOn }[] = [];
+    for (const s of sources) {
+      const d =
+        dests.find((t) => !used.has(t.square) && t.color === s.color && t.type === s.type) ??
+        dests.find((t) => !used.has(t.square) && t.color === s.color);
+      if (d) {
+        used.add(d.square);
+        pairs.push({ from: s, to: d });
+      }
+    }
+    if (!pairs.length) return;
+    const disp = (sq: string) => ({ c: files.indexOf(sq[0]), r: ranks.indexOf(parseInt(sq[1], 10)) });
+    const slides: SlidePiece[] = pairs
+      .map((pr, i) => {
+        const f = disp(pr.from.square);
+        const t = disp(pr.to.square);
+        return {
+          key: `${pr.from.square}-${pr.to.square}-${i}`,
+          src: `/pieces/${pr.from.color === "w" ? "white" : "black"}/${PIECE_FILE[pr.from.type]}.png`,
+          fromC: f.c, fromR: f.r, toC: t.c, toR: t.r, started: false,
+        };
+      })
+      .filter((s) => s.fromC >= 0 && s.toC >= 0);
+    if (!slides.length) return;
+    setSlidePieces(slides);
+    const raf = requestAnimationFrame(() =>
+      requestAnimationFrame(() => setSlidePieces((prev) => prev.map((s) => ({ ...s, started: true })))));
+    const timer = setTimeout(() => setSlidePieces([]), 240);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fen, board, orientation]);
+
+  const slideDestSquares = new Set(slidePieces.map((s) => `${files[s.toC]}${ranks[s.toR]}`));
 
   return (
     <div className="og-board-wrap" role="grid" aria-label={`Chess board, ${fen}`}>
@@ -145,6 +224,7 @@ export default function ChessBoard({
                     src={`/pieces/${piece.color === "w" ? "white" : "black"}/${PIECE_FILE[piece.type]}.png`}
                     alt={`${piece.color === "w" ? "White" : "Black"} ${PIECE_FILE[piece.type]}`}
                     draggable={false}
+                    style={slideDestSquares.has(square) ? { opacity: 0 } : undefined}
                   />
                 )}
                 {isTarget && !hasPiece && <span className="og-dot" />}
@@ -166,6 +246,21 @@ export default function ChessBoard({
             <polygon points={arrowGeom.head} fill="rgba(21,101,192,0.9)" />
           </svg>
         )}
+        {slidePieces.map((s) => (
+          <div
+            key={s.key}
+            className="og-slide-piece"
+            style={{
+              left: `${s.fromC * 12.5}%`,
+              top: `${s.fromR * 12.5}%`,
+              transform: s.started ? `translate(${(s.toC - s.fromC) * 100}%, ${(s.toR - s.fromR) * 100}%)` : "translate(0%, 0%)",
+            }}
+            aria-hidden
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={s.src} alt="" draggable={false} />
+          </div>
+        ))}
       </div>
     </div>
   );

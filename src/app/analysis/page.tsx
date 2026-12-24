@@ -197,7 +197,15 @@ function AnalysisInner() {
   }, [game]);
 
   useEffect(() => {
-    moveListRef.current?.querySelector(".og-current")?.scrollIntoView({ block: "nearest" });
+    // Scroll ONLY the move-list container (never the page): scrollIntoView also
+    // scrolls the window, which yanked the whole page on every move step.
+    const container = moveListRef.current;
+    const current = container?.querySelector<HTMLElement>(".og-current");
+    if (!container || !current) return;
+    const cRect = container.getBoundingClientRect();
+    const eRect = current.getBoundingClientRect();
+    const delta = eRect.top - cRect.top - (container.clientHeight - eRect.height) / 2;
+    if (Math.abs(delta) > 4) container.scrollTop += delta;
   }, [plyIndex]);
 
   function stopAnalysis() {
