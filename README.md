@@ -48,10 +48,29 @@ own `/api/coach` route, which forwards it to
 from `https://integrate.api.nvidia.com/v1/models` via `/api/nim/models`.
 No key? The built-in coach still explains every move from the engine lines.
 
+## Relation to En Croissant
+
+En Croissant is a free desktop
+chess GUI built around a game database, engine analysis, an explorer fed by
+your own games, and puzzles harvested from mistakes. It's a native desktop
+app (Tauri), so it can't run inside a website or browser extension — OpenGambit
+ports that workflow to the browser instead:
+
+- **`/database`** — an En Croissant-style local game database (search/filter,
+  import .pgn files or pasted PGNs, export a plain `.pgn` that En Croissant
+  itself can open). Analysed games land there automatically.
+- **Opening explorer, "My Games" mode** — move tree with game counts and
+  mover-perspective scores aggregated from your database, next to the book lines.
+- **`/learn`** — puzzles generated from your analysed mistakes (the En
+  Croissant puzzle workflow), plus "where you leak points" by opening.
+
+So the two compose: use En Croissant on desktop for a big local database,
+export PGN, import it here for web coaching — or stay fully in OpenGambit.
+
 ## Layout
 
 ```
-src/app/            pages: dashboard, analysis, openings, learn, import, settings
+src/app/            pages: dashboard, analysis, openings, learn, import, database, settings
 src/app/api/        coach + NIM model-list proxy routes
 src/components/     board, eval bar, sidebar
 src/lib/            chess logic, engine, openings book, sources, coach, storage

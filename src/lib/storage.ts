@@ -1,12 +1,16 @@
 "use client";
 
-import type { AnalyzedMove } from "./chess";
+import { parsePgn, gameTitle, type AnalyzedMove } from "./chess";
+import { findOpening } from "./openings";
+
+export type BoardTheme = "brown" | "green";
 
 export interface Settings {
   nimApiKey: string;
   nimModel: string;
   coachStyle: "strict" | "friendly" | "socratic" | "concise";
   depth: number;
+  boardTheme: BoardTheme;
   chesscomUsername: string;
   lichessUsername: string;
   siteUrl: string;
@@ -20,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   nimModel: "meta/llama-3.3-70b-instruct",
   coachStyle: "friendly",
   depth: 14,
+  boardTheme: "brown",
   chesscomUsername: "",
   lichessUsername: "",
   siteUrl: "",
@@ -119,11 +124,119 @@ export function saveAnalyzedGame(game: {
   try {
     localStorage.setItem(SAVED_KEY, JSON.stringify(next));
   } catch { /* quota */ }
+  // Keep the En Croissant-style database in sync: analysed games land there too.
+  try {
+    const parsed = parsePgn(saved.pgn);
+    upsertDbGame({
+      id: saved.id,
+      title: saved.title,
+      white: parsed.headers["White"] ?? "White",
+      black: parsed.headers["Black"] ?? "Black",
+      result: parsed.result,
+      date: parsed.headers["Date"] ?? "",
+      event: parsed.headers["Event"] ?? "",
+      openingName: saved.openingName,
+      pgn: saved.pgn,
+      source: saved.source,
+      analysed: true,
+      accuracyWhite: saved.accuracyWhite,
+      accuracyBlack: saved.accuracyBlack,
+      mistakeCount: mistakes.length,
+    });
+  } catch { /* database sync is best-effort */ }
   return saved;
 }
 
 export function clearSavedData() {
   localStorage.removeItem(SAVED_KEY);
+  localStorage.removeItem(DB_KEY);
+}
+
+/* ---------------- Game database (En Croissant-style) ---------------- */
+
+const DB_KEY = "opengambit.database.v1";
+
+export interface DbGame {
+  id: string;
+  title: string;
+  white: string;
+  black: string;
+  result: string;
+  date: string;
+  event: string;
+  openingName?: string;
+  pgn: string;
+  source?: string;
+  analysed: boolean;
+  accuracyWhite?: number;
+  accuracyBlack?: number;
+  mistakeCount: number;
+}
+
+export function loadDbGames(): DbGame[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(DB_KEY);
+    return raw ? (JSON.parse(raw) as DbGame[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistDbGames(games: DbGame[]) {
+  try {
+    localStorage.setItem(DB_KEY, JSON.stringify(games.slice(0, 500)));
+  } catch { /* quota — keep what fits in memory only */ }
+}
+
+export function upsertDbGame(game: DbGame): DbGame[] {
+  const existing = loadDbGames().filter((g) => g.id !== game.id);
+  const next = [game, ...existing];
+  persistDbGames(next);
+  return next;
+}
+
+export function removeDbGame(id: string): DbGame[] {
+  const next = loadDbGames().filter((g) => g.id !== id);
+  persistDbGames(next);
+  return next;
+}
+
+export function exportDatabasePgn(): string {
+  return loadDbGames().map((g) => g.pgn.trim()).join("\n\n");
+}
+
+/** Add raw PGNs (analysed or not) to the database. Returns how many were added. */
+export function addPgnsToDatabase(pgns: string[], source?: string): number {
+  const games = loadDbGames();
+  const knownIds = new Set(games.map((g) => g.id));
+  let added = 0;
+  for (const pgn of pgns) {
+    try {
+      const parsed = parsePgn(pgn);
+      const id = `${gameIdFromPgn(pgn)}-${added}`;
+      if (knownIds.has(id)) continue;
+      const sans = parsed.plies.map((p) => p.san);
+      games.unshift({
+        id,
+        title: gameTitle(parsed),
+        white: parsed.headers["White"] ?? "White",
+        black: parsed.headers["Black"] ?? "Black",
+        result: parsed.result,
+        date: parsed.headers["Date"] ?? "",
+        event: parsed.headers["Event"] ?? "",
+        openingName: findOpening(sans)?.name,
+        pgn: parsed.pgn,
+        source,
+        analysed: false,
+        mistakeCount: 0,
+      });
+      knownIds.add(id);
+      added += 1;
+    } catch { /* skip unparsable entries */ }
+  }
+  if (added) persistDbGames(games);
+  return added;
 }
 
 export function gameIdFromPgn(pgn: string): string {

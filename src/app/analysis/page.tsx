@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
+import BoardThemePicker from "@/components/BoardThemePicker";
 import EvalBar from "@/components/EvalBar";
 import { parsePgn, summarizeGame, gameTitle, scoreLabel, winPercent, uciToSquares, type AnalyzedMove, type GameSummary, type ParsedGame } from "@/lib/chess";
 import { StockfishEngine, analyzeGame, type EngineLine } from "@/lib/engine";
 import { askCoach } from "@/lib/coach";
 import { SAMPLE_GAMES } from "@/lib/sources";
-import { gameIdFromPgn, loadSettings, saveAnalyzedGame } from "@/lib/storage";
+import { gameIdFromPgn, loadSettings, saveAnalyzedGame, type BoardTheme } from "@/lib/storage";
 
 const RATING_BADGE: Record<string, string> = {
   brilliant: "!!", great: "!", best: "!", excellent: "✓", good: "=", inaccuracy: "?!", mistake: "?", blunder: "??", book: "▪",
@@ -33,6 +34,7 @@ function AnalysisInner() {
   const [summary, setSummary] = useState<GameSummary | null>(null);
   const [plyIndex, setPlyIndex] = useState(-1);
   const [orientation, setOrientation] = useState<"w" | "b">("w");
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>("brown");
   const [depth, setDepth] = useState(14);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -54,6 +56,7 @@ function AnalysisInner() {
 
   useEffect(() => {
     setDepth(loadSettings().depth || 14);
+    setBoardTheme(loadSettings().boardTheme || "brown");
   }, []);
 
   useEffect(() => {
@@ -256,10 +259,11 @@ function AnalysisInner() {
             <div>
               <div className="og-board-col">
                 <EvalBar scoreWhite={fenLines?.[0]?.scoreWhite ?? null} orientation={orientation} />
-                <ChessBoard fen={fenParam} orientation={orientation} />
+                <ChessBoard fen={fenParam} orientation={orientation} theme={boardTheme} />
               </div>
               <div className="og-controls">
                 <button type="button" className="og-ctrl-btn" onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}>Flip board</button>
+                <BoardThemePicker value={boardTheme} onChange={setBoardTheme} />
                 <label style={{ margin: 0 }}>Depth
                   <select value={depth} onChange={(e) => setDepth(Number(e.target.value))} style={{ width: 90, marginLeft: 8 }}>
                     {[10, 12, 14, 16, 18].map((d) => <option key={d} value={d}>{d}</option>)}
@@ -350,6 +354,7 @@ function AnalysisInner() {
             <ChessBoard
               fen={displayFen}
               orientation={orientation}
+              theme={boardTheme}
               lastMove={lastMoveSquares}
               arrow={bestArrow}
               selected={selectedSquare}
@@ -369,6 +374,7 @@ function AnalysisInner() {
             <button type="button" className="og-ctrl-btn" onClick={() => { setPlyIndex((p) => Math.min(game.plies.length - 1, p + 1)); exitExplore(); }} disabled={plyIndex >= game.plies.length - 1}>Next ▶</button>
             <button type="button" className="og-ctrl-btn" onClick={() => { setPlyIndex(game.plies.length - 1); exitExplore(); }} disabled={plyIndex >= game.plies.length - 1}>End ⏭</button>
             <button type="button" className="og-ctrl-btn" onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}>Flip</button>
+            <BoardThemePicker value={boardTheme} onChange={setBoardTheme} />
             {exploreFen && <button type="button" className="og-btn og-btn-small" onClick={exitExplore}>Exit exploration</button>}
             <span className="og-muted og-small">Move {plyIndex < 0 ? 0 : plyIndex + 1} / {game.plies.length} • <span className="og-kbd">←</span> <span className="og-kbd">→</span> to step • Click pieces to explore alternatives</span>
           </div>

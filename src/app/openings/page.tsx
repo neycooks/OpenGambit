@@ -1,15 +1,33 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Chess } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
+import BoardThemePicker from "@/components/BoardThemePicker";
 import { OPENINGS, bookContinuations, findOpening } from "@/lib/openings";
+import { buildOpeningTrie, trieContinuations, trieNodeAt, type TrieNode } from "@/lib/database";
+import { loadDbGames, loadSavedGames, loadSettings, type BoardTheme } from "@/lib/storage";
+
+type ExplorerMode = "book" | "mine";
 
 export default function OpeningsPage() {
   const [lineSans, setLineSans] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [selectedOpening, setSelectedOpening] = useState<string | null>(null);
+  const [mode, setMode] = useState<ExplorerMode>("book");
+  const [myTrie, setMyTrie] = useState<TrieNode | null>(null);
+  const [myGameCount, setMyGameCount] = useState(0);
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>("brown");
+
+  useEffect(() => {
+    setBoardTheme(loadSettings().boardTheme || "brown");
+    const pgns = new Map<string, string>();
+    for (const g of loadDbGames()) pgns.set(g.pgn, g.pgn);
+    for (const g of loadSavedGames()) pgns.set(g.pgn, g.pgn);
+    setMyGameCount(pgns.size);
+    setMyTrie(buildOpeningTrie([...pgns.values()]));
+  }, []);
 
   const fen = useMemo(() => {
     const chess = new Chess();
@@ -21,6 +39,10 @@ export default function OpeningsPage() {
 
   const currentOpening = useMemo(() => findOpening(lineSans), [lineSans]);
   const continuations = useMemo(() => bookContinuations(lineSans), [lineSans]);
+  const myContinuations = useMemo(
+    () => (myTrie ? trieContinuations(trieNodeAt(myTrie, lineSans)) : []),
+    [myTrie, lineSans],
+  );
 
   const filtered = OPENINGS.filter((o) => {
     if (!query.trim()) return true;
@@ -50,17 +72,23 @@ export default function OpeningsPage() {
       <div>
         <h1 className="og-page-title">Opening library</h1>
         <p className="og-page-sub">
-          Explore the main lines move by move. The board follows the book; the right panel shows every
-          continuation and what the resulting opening is called — the same book detection used in game analysis.
+          Two explorers in one: the <strong>Book</strong> follows main-line theory, and{" "}
+          <strong>My Games</strong> (En Croissant-style) aggregates the moves and results from your own
+          database — see which continuations you actually reach and how you score in them.
         </p>
+        <div className="og-row" role="tablist" aria-label="Explorer mode">
+          <button type="button" role="tab" aria-selected={mode === "book"} className={`og-tab${mode === "book" ? " og-active" : ""}`} onClick={() => setMode("book")}>📖 Book lines</button>
+          <button type="button" role="tab" aria-selected={mode === "mine"} className={`og-tab${mode === "mine" ? " og-active" : ""}`} onClick={() => setMode("mine")}>♟ My games ({myGameCount})</button>
+        </div>
       </div>
 
       <div className="og-analysis-grid">
         <div>
-          <ChessBoard fen={fen} lastMove={lastUci} />
+          <ChessBoard fen={fen} lastMove={lastUci} theme={boardTheme} />
           <div className="og-controls">
             <button type="button" className="og-ctrl-btn" onClick={() => setLineSans([])} disabled={!lineSans.length}>Reset</button>
             <button type="button" className="og-ctrl-btn" onClick={() => setLineSans((s) => s.slice(0, -1))} disabled={!lineSans.length}>← Undo</button>
+            <BoardThemePicker value={boardTheme} onChange={setBoardTheme} />
             <span className="og-muted og-small">{lineSans.length ? lineSans.join(" ") : "Starting position — pick a continuation or an opening below."}</span>
           </div>
           {currentOpening && (
@@ -83,17 +111,39 @@ export default function OpeningsPage() {
         <div className="og-stack">
           <section className="og-panel">
             <h3 style={{ marginTop: 0 }}>Continuations from here</h3>
-            {continuations.length === 0 ? (
-              <p className="og-muted" style={{ margin: 0 }}>No book moves from this position in our library.</p>
+            {mode === "book" ? (
+              continuations.length === 0 ? (
+                <p className="og-muted" style={{ margin: 0 }}>No book moves from this position in our library.</p>
+              ) : (
+                <div className="og-stack" style={{ gap: 8 }}>
+                  {continuations.map((c) => (
+                    <button key={c.san} type="button" className="og-alt-row" onClick={() => setLineSans((s) => [...s, c.san])}>
+                      <strong>{c.san}</strong>
+                      {c.opening && <span className="og-muted og-small">{c.opening.name} ({c.opening.eco})</span>}
+                      <span style={{ marginLeft: "auto" }}>→</span>
+                    </button>
+                  ))}
+                </div>
+              )
+            ) : myGameCount === 0 ? (
+              <p className="og-muted" style={{ margin: 0 }}>
+                No games in your database yet.{" "}
+                <Link href="/database" style={{ textDecoration: "underline" }}>Import games</Link> or{" "}
+                <Link href="/" style={{ textDecoration: "underline" }}>load your recent Chess.com/Lichess games</Link>{" "}
+                and this explorer fills with your own move statistics.
+              </p>
+            ) : myContinuations.length === 0 ? (
+              <p className="og-muted" style={{ margin: 0 }}>You have no games reaching this position. The book tab shows what theory says here.</p>
             ) : (
               <div className="og-stack" style={{ gap: 8 }}>
-                {continuations.map((c) => (
+                {myContinuations.map((c) => (
                   <button key={c.san} type="button" className="og-alt-row" onClick={() => setLineSans((s) => [...s, c.san])}>
                     <strong>{c.san}</strong>
-                    {c.opening && <span className="og-muted og-small">{c.opening.name} ({c.opening.eco})</span>}
+                    <span className="og-muted og-small">{c.games} game{c.games > 1 ? "s" : ""} • {c.scorePct}% score for the mover</span>
                     <span style={{ marginLeft: "auto" }}>→</span>
                   </button>
                 ))}
+                <p className="og-muted og-small" style={{ margin: 0 }}>Score is from the perspective of the player who made each move.</p>
               </div>
             )}
             <div className="og-row" style={{ marginTop: 12 }}>

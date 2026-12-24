@@ -173,6 +173,14 @@ export default function SettingsPage() {
             </select>
             <p className="og-muted og-small">13–15 is the sweet spot for full-game analysis. Every position is searched with MultiPV=3 so you always see alternatives.</p>
           </div>
+          <div>
+            <label htmlFor="board-theme">Board theme</label>
+            <select id="board-theme" value={settings.boardTheme} onChange={(e) => update({ boardTheme: e.target.value as Settings["boardTheme"] })}>
+              <option value="brown">Brown — light #EDD6B0 / dark #B88762 (default)</option>
+              <option value="green">Green — light #EBECD0 / dark #739552</option>
+            </select>
+            <p className="og-muted og-small">Coordinates always use the opposite shade: rank numbers top-left on the left file, file letters bottom-right on the bottom rank. Pieces are your PNGs in <span className="og-mono">public/pieces/</span>.</p>
+          </div>
           <div className="og-panel" style={{ padding: 12 }}>
             <strong>How the engine loads</strong>
             <p className="og-muted og-small" style={{ marginBottom: 0 }}>

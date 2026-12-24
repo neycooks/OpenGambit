@@ -9,6 +9,7 @@ const NAV = [
   { href: "/", label: "Dashboard", icon: "⌂" },
   { href: "/analysis", label: "Analysis Board", icon: "♞" },
   { href: "/import", label: "Import Game", icon: "⇓" },
+  { href: "/database", label: "Game Database", icon: "▦" },
   { href: "/openings", label: "Opening Library", icon: "▤" },
   { href: "/learn", label: "Learn from Mistakes", icon: "✎" },
   { href: "/settings", label: "Settings", icon: "⚙" },

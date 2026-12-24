@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Chess } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
-import { loadSavedGames, type SavedGame, type SavedMistake } from "@/lib/storage";
+import BoardThemePicker from "@/components/BoardThemePicker";
+import { loadSavedGames, loadSettings, type BoardTheme, type SavedGame, type SavedMistake } from "@/lib/storage";
 
 interface DrillItem extends SavedMistake {
   gameTitle: string;
@@ -20,8 +21,11 @@ export default function LearnPage() {
   const [solved, setSolved] = useState<Set<string>>(new Set());
   const [attempts, setAttempts] = useState(0);
 
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>("brown");
+
   useEffect(() => {
     setGames(loadSavedGames());
+    setBoardTheme(loadSettings().boardTheme || "brown");
   }, []);
 
   const drills: DrillItem[] = useMemo(
@@ -128,6 +132,7 @@ export default function LearnPage() {
                 <ChessBoard
                   fen={active.fenBefore}
                   orientation={active.color}
+                  theme={boardTheme}
                   selected={selected}
                   legalTargets={legalTargets}
                   interactive
@@ -137,6 +142,7 @@ export default function LearnPage() {
                   <span className="og-muted og-small">
                     {active.color === "w" ? "White" : "Black"} to move — find the best move. Click a piece, then its target.
                   </span>
+                  <BoardThemePicker value={boardTheme} onChange={setBoardTheme} />
                 </div>
               </div>
               <section className="og-panel og-stack">
