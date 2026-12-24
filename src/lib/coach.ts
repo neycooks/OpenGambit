@@ -64,12 +64,22 @@ async function askDeepSeek(ctx: CoachContext, prompt: string): Promise<string> {
   // New analysis (sessionKey changed) → no session id sent; the server creates
   // a fresh session once, then immediately sends the completion in it.
   const freshSession = !!ctx.sessionKey && ctx.sessionKey !== settings.deepseekSessionKey;
+  // Stable per-user device id (matches the browser's x-device-id header shape).
+  let deviceId = settings.deepseekDeviceId;
+  if (!deviceId) {
+    deviceId = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `d6710000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
+    saveSettings({ ...loadSettings(), deepseekDeviceId: deviceId });
+  }
   const res = await fetch("/api/deepseek/coach", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "x-deepseek-token": settings.deepseekToken,
       "x-deepseek-cookie": settings.deepseekCookie,
+      "x-deepseek-device-id": deviceId,
+      "x-deepseek-tz": String(-new Date().getTimezoneOffset() * 60),
     },
     body: JSON.stringify({
       prompt,

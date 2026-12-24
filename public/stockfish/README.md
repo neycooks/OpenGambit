@@ -1,12 +1,10 @@
-# Optional local Stockfish
+# Local Stockfish (downloaded build, committed)
 
-The site loads Stockfish in this order:
+`stockfish-17.1-lite-single-03e3232.js` + `.wasm` — Stockfish 17.1 lite
+single-thread WASM build from the `stockfish` npm package (unpkg), integrity
+verified against the package hashes. The analysis page loads this first as a
+same-origin Worker (no COOP/COEP needed for the single-thread build).
 
-1. `/stockfish/stockfish.js` — **drop a single-file Stockfish build here** if you
-   want fully offline analysis (e.g. the single-thread build from the
-   `stockfish` npm package in `package.json`, or stockfish.js 10).
-2. CDN: `stockfish.js@10.0.2` from jsDelivr / cdnjs (fetched as text, run from a
-   same-origin blob worker).
-3. Built-in lite evaluator fallback, so analysis still produces move ratings.
-
-For Vercel deploys you normally don't need anything here — leave this README only.
+Fallback order in `src/lib/engine.ts`: local build → CDN asm.js build
+(stockfish@17.1.0 asm, blob worker) → stockfish.js 10 CDN → built-in lite
+evaluator.

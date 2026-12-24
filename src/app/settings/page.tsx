@@ -150,7 +150,8 @@ export default function SettingsPage() {
                 copy the <span className="og-mono">Authorization: Bearer …</span> value. Stored only in this browser; sent only to
                 this app&apos;s <span className="og-mono">/api/deepseek/coach</span> route, which forwards it to chat.deepseek.com.
                 A <strong>new session is created automatically at the start of every new analysis</strong> (once), then the
-                completion is sent in it; further questions in the same analysis continue that session.
+                completion is sent in it (with DeepSeek&apos;s proof-of-work challenge solved automatically — first answer in a
+                session can take ~10–20s); further questions in the same analysis continue that session.
                 (Media turns send <span className="og-mono">ref_file_ids</span> with <span className="og-mono">model_type: null</span>, as DeepSeek expects.)
               </p>
             </div>

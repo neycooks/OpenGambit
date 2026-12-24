@@ -1,23 +1,84 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "crypto";
+import { solvePowHeader, type PowChallenge } from "@/lib/deepseek-pow";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// PoW solving can take ~5–20s; give the completion room.
+export const maxDuration = 120;
 
 const BASE = "https://chat.deepseek.com/api/v0";
-const UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
-function upstreamHeaders(token: string, cookie: string, accept: string): Record<string, string> {
+interface BrowserIdentity {
+  deviceId: string;
+  timezoneOffset: string;
+}
+
+/**
+ * Headers copied from a real chat.deepseek.com browser request (Chrome 158,
+ * web client 2.10.2). DeepSeek's WAF/PoW checks look at these; the
+ * x-device-id is stable per user (generated client-side, persisted), and
+ * the timezone offset comes from the user's own browser.
+ */
+function upstreamHeaders(token: string, cookie: string, identity: BrowserIdentity): Record<string, string> {
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-    "Content-Type": "application/json",
-    Accept: accept,
-    "User-Agent": UA,
-    Origin: "https://chat.deepseek.com",
-    Referer: "https://chat.deepseek.com/",
+    accept: "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    authorization: `Bearer ${token}`,
+    "cache-control": "no-cache",
+    "content-type": "application/json",
+    origin: "https://chat.deepseek.com",
+    priority: "u=1, i",
+    referer: "https://chat.deepseek.com/",
+    "sec-ch-ua": '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Windows"',
+    "sec-fetch-dest": "empty",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-site": "same-origin",
+    "user-agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "x-client-bundle-id": "com.deepseek.chat",
+    "x-client-locale": "en_US",
+    "x-client-platform": "web",
+    "x-client-timezone-offset": identity.timezoneOffset || "19800",
+    "x-client-version": "2.10.2",
+    "x-device-id": identity.deviceId || deviceIdFromToken(token),
+    "x-device-model": "",
   };
-  if (cookie) headers.Cookie = cookie;
+  if (cookie) headers.cookie = cookie;
   return headers;
+}
+
+function deviceIdFromToken(token: string): string {
+  const h = createHash("sha256").update(token).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * Fetch a fresh PoW challenge and solve it.
+ * POST /chat/create_pow_challenge {target_path} ->
+ * data.biz_data.challenge {algorithm, challenge, salt, difficulty, expire_at, signature, target_path}
+ */
+async function getPowHeader(token: string, cookie: string, identity: BrowserIdentity): Promise<string> {
+  const res = await fetch(`${BASE}/chat/create_pow_challenge`, {
+    method: "POST",
+    headers: upstreamHeaders(token, cookie, identity),
+    body: JSON.stringify({ target_path: "/api/v0/chat/completion" }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`DeepSeek PoW challenge failed (${res.status}): ${text.slice(0, 300)}`);
+  }
+  let challenge: PowChallenge | undefined;
+  try {
+    const parsed = JSON.parse(text) as { data?: { biz_data?: { challenge?: PowChallenge } } };
+    challenge = parsed?.data?.biz_data?.challenge;
+  } catch { /* fall through */ }
+  if (!challenge?.challenge || !challenge?.salt) {
+    throw new Error(`DeepSeek PoW challenge malformed: ${text.slice(0, 300)}`);
+  }
+  return solvePowHeader(challenge);
 }
 
 /** DeepSeek web returns biz_data wrappers; dig the session id out of any known shape. */
@@ -43,10 +104,10 @@ function findSessionId(payload: unknown): string {
   return search(payload, 0);
 }
 
-async function createSession(token: string, cookie: string): Promise<string> {
+async function createSession(token: string, cookie: string, identity: BrowserIdentity): Promise<string> {
   const res = await fetch(`${BASE}/chat_session/create`, {
     method: "POST",
-    headers: upstreamHeaders(token, cookie, "application/json"),
+    headers: upstreamHeaders(token, cookie, identity),
     body: JSON.stringify({}),
   });
   const text = await res.text();
@@ -191,6 +252,10 @@ async function parseCompletionStream(body: ReadableStream<Uint8Array>): Promise<
 export async function POST(req: NextRequest) {
   const token = req.headers.get("x-deepseek-token") ?? process.env.DEEPSEEK_AUTH_TOKEN ?? "";
   const cookie = req.headers.get("x-deepseek-cookie") ?? process.env.DEEPSEEK_COOKIE ?? "";
+  const identity: BrowserIdentity = {
+    deviceId: req.headers.get("x-deepseek-device-id") ?? "",
+    timezoneOffset: req.headers.get("x-deepseek-tz") ?? "",
+  };
   if (!token) {
     return NextResponse.json(
       { error: "No DeepSeek auth token. Paste your chat.deepseek.com Bearer token (and ideally the Cookie) in Settings." },
@@ -215,8 +280,16 @@ export async function POST(req: NextRequest) {
   try {
     // First turn of a session: create it (only when none was supplied).
     if (!chatSessionId) {
-      chatSessionId = await createSession(token, cookie);
+      chatSessionId = await createSession(token, cookie, identity);
     }
+
+    // Proof-of-work: fetch + solve a fresh challenge for this completion.
+    // (Without x-ds-pow-response DeepSeek returns an empty/blocked stream.)
+    const powHeader = await getPowHeader(token, cookie, identity);
+    const completionHeaders = {
+      ...upstreamHeaders(token, cookie, identity),
+      "x-ds-pow-response": powHeader,
+    };
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 120_000);
@@ -225,7 +298,7 @@ export async function POST(req: NextRequest) {
       upstream = await fetch(`${BASE}/chat/completion`, {
         method: "POST",
         signal: controller.signal,
-        headers: upstreamHeaders(token, cookie, "text/event-stream"),
+        headers: completionHeaders,
         body: JSON.stringify({
           action: null,
           chat_session_id: chatSessionId,

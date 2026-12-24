@@ -11,6 +11,7 @@ export interface Settings {
   coachProvider: "nvidia" | "deepseek";
   deepseekToken: string;
   deepseekCookie: string;
+  deepseekDeviceId: string;
   deepseekSessionId: string;
   deepseekParentMessageId: number | null;
   /** Game/analysis key the current DeepSeek session belongs to (fresh session per new analysis). */
@@ -32,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   coachProvider: "nvidia",
   deepseekToken: "",
   deepseekCookie: "",
+  deepseekDeviceId: "",
   deepseekSessionId: "",
   deepseekParentMessageId: null,
   deepseekSessionKey: "",

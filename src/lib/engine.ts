@@ -11,21 +11,32 @@ export interface EngineLine {
   pvSan: string[];
 }
 
+// Local builds shipped in public/stockfish/ (downloaded Stockfish 17.1 lite-single
+// WASM: JS loader + sibling .wasm, loaded directly as a same-origin Worker so the
+// WASM resolves next to the script).
+const LOCAL_ENGINE_FILES = [
+  "/stockfish/stockfish-17.1-lite-single-03e3232.js",
+  "/stockfish/stockfish.js",
+];
+// Self-contained asm.js builds for the blob-worker CDN fallback (no sibling WASM needed).
 const STOCKFISH_CDNS = [
+  "https://cdn.jsdelivr.net/npm/stockfish@17.1.0/src/stockfish-17.1-asm-341ff22.js",
   "https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js",
   "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js",
 ];
 
 async function loadWorkerSource(): Promise<{ url: string; source: string }> {
-  // 1) Local file at /stockfish/stockfish.js (offline / self-hosted build).
-  try {
-    const local = await fetch("/stockfish/stockfish.js", { method: "GET" });
-    if (local.ok) {
-      const text = await local.text();
-      if (text.length > 10000 && !text.trimStart().startsWith("<")) return { url: "/stockfish/stockfish.js", source: "local" };
-    }
-  } catch { /* fall through */ }
-  // 2) CDN build, fetched as text and run from a same-origin blob (no COEP needed for asm.js build).
+  // 1) Local downloaded build (direct Worker — WASM sits next to the JS).
+  for (const localPath of LOCAL_ENGINE_FILES) {
+    try {
+      const local = await fetch(localPath, { method: "GET" });
+      if (local.ok) {
+        const text = await local.text();
+        if (text.length > 10000 && !text.trimStart().startsWith("<")) return { url: localPath, source: "local" };
+      }
+    } catch { /* fall through */ }
+  }
+  // 2) CDN asm.js build, fetched as text and run from a same-origin blob.
   for (const cdn of STOCKFISH_CDNS) {
     try {
       const res = await fetch(cdn);
@@ -63,7 +74,11 @@ export class StockfishEngine {
       this.worker = new Worker(url);
       this.source = "stockfish";
       this.worker.onmessage = (e: MessageEvent) => this.handleMessage(String(e.data));
-      await this.sendAndWait("uci", "readyok");
+      // UCI handshake: "uci" -> "uciok", then "isready" -> "readyok".
+      // (Waiting for readyok right after uci hangs forever — engines only
+      // send readyok in reply to isready.)
+      await this.sendAndWait("uci", "uciok");
+      await this.sendAndWait("isready", "readyok");
       this.ready = true;
     } catch {
       this.source = "lite";
