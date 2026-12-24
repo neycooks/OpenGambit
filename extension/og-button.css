@@ -1,0 +1,32 @@
+/* OpenGambit button — matches the site's flat green style. Scoped selectors
+   so it doesn't collide with chess.com / lichess styles. */
+.og-btn-injected {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 11px 14px !important;
+  background: #81b64c !important;
+  color: #ffffff !important;
+  border: none !important;
+  border-bottom: 3px solid #6da03e !important;
+  border-radius: 6px !important;
+  font-family: "Segoe UI", system-ui, Arial, sans-serif !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  text-decoration: none !important;
+  box-sizing: border-box !important;
+  line-height: 1.2 !important;
+}
+.og-btn-injected:hover { background: #95c05a !important; }
+.og-btn-injected:active { transform: translateY(1px); border-bottom-width: 2px !important; }
+.og-btn-injected:disabled { opacity: 0.6; cursor: wait !important; }
+.og-btn-injected .og-btn-knight { font-size: 18px; line-height: 1; }
+.og-btn-injected.og-btn-small-variant {
+  width: auto !important;
+  padding: 8px 14px !important;
+  font-size: 13.5px !important;
+}
