@@ -251,7 +251,13 @@ async function parseCompletionStream(body: ReadableStream<Uint8Array>): Promise<
 
 export async function POST(req: NextRequest) {
   const token = req.headers.get("x-deepseek-token") ?? process.env.DEEPSEEK_AUTH_TOKEN ?? "";
-  const cookie = req.headers.get("x-deepseek-cookie") ?? process.env.DEEPSEEK_COOKIE ?? "";
+  // Accept a raw Cookie value, a full "Cookie: ..." header line, or quoted text.
+  const rawCookie = req.headers.get("x-deepseek-cookie") ?? process.env.DEEPSEEK_COOKIE ?? "";
+  const cookie = rawCookie
+    .replace(/^\s*cookie\s*:\s*/i, "")
+    .replace(/^"|"$/g, "")
+    .replace(/[\r\n]+/g, " ")
+    .trim();
   const identity: BrowserIdentity = {
     deviceId: req.headers.get("x-deepseek-device-id") ?? "",
     timezoneOffset: req.headers.get("x-deepseek-tz") ?? "",
@@ -320,13 +326,16 @@ export async function POST(req: NextRequest) {
 
     if (!upstream.ok || !upstream.body) {
       const detail = upstream.body ? (await upstream.text()).slice(0, 400) : "";
+      const wafBlocked = /<html|aws-waf|challenge-container|captcha|window\.goku/i.test(detail);
       return NextResponse.json(
         {
           error:
             `DeepSeek completion failed (${upstream.status}). ` +
-            (upstream.status === 401 || upstream.status === 403
-              ? "Token/cookie rejected — copy a fresh Bearer token AND the full Cookie header from a chat.deepseek.com request (DevTools → Network → Headers). "
-              : "") +
+            (wafBlocked
+              ? "AWS WAF blocked this server's IP (the aws-waf-token cookie is bound to your browser's IP). The same code works from a home/local IP — run OpenGambit locally with `npm run dev`, or use the NVIDIA provider on the deployed site. "
+              : upstream.status === 401 || upstream.status === 403
+                ? "Token/cookie rejected — copy a fresh Bearer token AND the full Cookie header from a chat.deepseek.com request (DevTools → Network → Headers). "
+                : "") +
             detail,
         },
         { status: upstream.status === 401 || upstream.status === 403 ? 401 : 502 },
@@ -335,11 +344,14 @@ export async function POST(req: NextRequest) {
 
     const { text, responseMessageId, rawPreview } = await parseCompletionStream(upstream.body);
     if (!text.trim()) {
+      const wafBlocked = /<html|aws-waf|challenge-container|captcha|window\.goku/i.test(rawPreview);
       return NextResponse.json(
         {
           error:
             "DeepSeek returned an empty response (no text fragments parsed). " +
-            "This usually means the Cookie is missing/expired or the token lacks access from this server IP. " +
+            (wafBlocked
+              ? "The upstream reply is an AWS WAF challenge page — DeepSeek is blocking this server's IP (datacenter IPs are challenged; your browser/home IP passes). Run OpenGambit locally with `npm run dev` for the DeepSeek provider, or use NVIDIA on the deployed site. "
+              : "Check that both the Bearer token AND the full Cookie (aws-waf-token + ds_session_id) are pasted in Settings, from the same recent chat.deepseek.com request. ") +
             `Upstream preview: ${rawPreview || "(empty stream)"}`,
         },
         { status: 502 },

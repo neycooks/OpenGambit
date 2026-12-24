@@ -164,6 +164,8 @@ export default function SettingsPage() {
                 Same request in DevTools → <strong>Request Headers</strong> → copy the whole <span className="og-mono">Cookie:</span> value
                 (it contains your session + Cloudflare clearance cookies — without it DeepSeek usually returns an empty/blocked stream).
                 Stored only in this browser, forwarded only with your token to chat.deepseek.com. Refresh it whenever DeepSeek logs you out / the test says empty.
+                Note: verified working from a home/local IP (`npm run dev`); on the Vercel deployment DeepSeek&apos;s AWS WAF may challenge the
+                datacenter IP and return an empty/challenge page — in that case prefer NVIDIA here, or run locally for DeepSeek.
               </p>
             </div>
             <div className="og-row">
