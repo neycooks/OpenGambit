@@ -10,29 +10,37 @@ export interface CoachContext {
   wholeGame?: boolean;
   /** DeepSeek media turns: attached file ids (sent as ref_file_ids). */
   refFileIds?: string[];
-  /**
-   * Identifies one analysis (e.g. the game id). When this changes, DeepSeek
-   * gets a brand-new session (created once at the first question of the new
-   * analysis, then completion continues in it).
-   */
+  /** Identifies one analysis (game id). New key -> fresh DeepSeek session. */
   sessionKey?: string;
+  /** Board screenshot (JPEG data URL) at the relevant move — vision models / DeepSeek fallback text. */
+  image?: string;
+  /** Concise coordinate history, UCI: "1.e2e4 e7e5 2.g1f3 ..." */
+  moveHistory?: string;
+  /** FEN of the position being discussed. */
+  fen?: string;
+  /** ASCII board diagram (used for DeepSeek, whose web API has no usable file-upload route). */
+  boardAscii?: string;
 }
 
 const STYLE_INSTRUCTIONS: Record<string, string> = {
-  strict: "Be a strict, demanding chess coach. Be direct about mistakes, blunt about blunders, specific about fixes.",
-  friendly: "Be a warm, encouraging chess coach. Praise the good moves, explain mistakes kindly, end with one concrete thing to practise.",
-  socratic: "Be a Socratic chess coach. Explain the engine's verdict, ask one question that helps find the idea, then answer it briefly.",
-  concise: "Be a concise coach. Short and dense: verdict first, best line second, one lesson third.",
+  strict: "Be strict and demanding. Be direct about mistakes, blunt about blunders, specific about fixes. No praise that isn't earned.",
+  friendly: "Be warm but honest. Praise what was genuinely good, explain mistakes kindly and clearly, end with one concrete thing to practise.",
+  socratic: "Be Socratic: give the engine's verdict honestly, ask one question that helps the student find the idea, then answer it briefly.",
+  concise: "Be concise and blunt: verdict first, best line second, one lesson third. No filler.",
 };
 
-function buildPrompt(ctx: CoachContext, style: string): string {
+export const COACH_SYSTEM_CORE =
+  "You are OpenGambit Coach, the chess coach built into OpenGambit. Be realistic and honest: if a move is bad, say so plainly; if it is good, say why without empty praise. Never hedge between two verdicts — commit to the engine's evaluation. The Stockfish analysis provided (ratings, best lines, evaluations) is ground truth: never contradict it or invent evaluations. Explain WHY the recommended move is better (tactics, structure, king safety, piece activity) in plain language a club player understands, referring to moves by number and SAN. If you are shown a board image, describe what you actually see in it. If a line of your reasoning would require data you were not given, say so instead of guessing.";
+
+/** Build {system, user} coach prompts with a shared core used by both providers. */
+export function buildPromptParts(ctx: CoachContext, style: string): { system: string; user: string } {
+  const system = `${COACH_SYSTEM_CORE} ${STYLE_INSTRUCTIONS[style] ?? STYLE_INSTRUCTIONS.friendly}`;
   const parts: string[] = [
-    `You are my chess coach. ${STYLE_INSTRUCTIONS[style] ?? STYLE_INSTRUCTIONS.friendly}`,
-    "The Stockfish engine analysis below is ground truth — never contradict its evaluations, best lines or ratings. Explain WHY the recommended move is better (tactics, structure, king safety, activity) for a club player. Refer to moves by number and SAN.",
-    "",
     `Game: ${ctx.title} — Result: ${ctx.result}`,
   ];
   if (ctx.openingName) parts.push(`Opening: ${ctx.openingName}`);
+  if (ctx.moveHistory) parts.push(`Move history (coordinates): ${ctx.moveHistory}`);
+  if (ctx.fen) parts.push(`Position FEN: ${ctx.fen}`);
   if (ctx.summary) {
     const s = ctx.summary;
     parts.push(`Accuracy — White ${Math.round(s.accuracyWhite)}%, Black ${Math.round(s.accuracyBlack)}%.`);
@@ -47,24 +55,26 @@ function buildPrompt(ctx: CoachContext, style: string): string {
     parts.push(`Engine best line: ${m.bestLineSan.slice(0, 6).join(" ")}. Top alternatives: ${m.alternatives.map((a) => a.san).join(", ")}.`);
     parts.push(`Built-in coach note: ${m.note}`);
   }
+  if (ctx.boardAscii) {
+    parts.push(`Board (ASCII, from the side to move's opponent perspective as labelled):\n${ctx.boardAscii}`);
+  }
+  if (ctx.image) {
+    parts.push("A screenshot of the board at this move is attached (or shown above as ASCII). Base visual comments on it.");
+  }
   parts.push("");
   parts.push(
     ctx.wholeGame
       ? "Coach me through this whole game: how it was won/lost, the 2–3 decisive mistakes, the recurring pattern behind them, and a concrete improvement plan for this week."
       : "Coach me on the focus move: what did I miss, why is the engine's line better, and what general rule should I take away? 3 short paragraphs max.",
   );
-  return parts.join("\n");
+  return { system, user: parts.join("\n") };
 }
 
-async function askDeepSeek(ctx: CoachContext, prompt: string): Promise<string> {
+async function askDeepSeek(ctx: CoachContext, system: string, user: string): Promise<string> {
   const settings = loadSettings();
   if (!settings.deepseekToken) {
     throw new Error("NO_KEY: Add your DeepSeek account auth token (and Cookie) in Settings (coach provider: DeepSeek).");
   }
-  // New analysis (sessionKey changed) → no session id sent; the server creates
-  // a fresh session once, then immediately sends the completion in it.
-  const freshSession = !!ctx.sessionKey && ctx.sessionKey !== settings.deepseekSessionKey;
-  // Stable per-user device id (matches the browser's x-device-id header shape).
   let deviceId = settings.deepseekDeviceId;
   if (!deviceId) {
     deviceId = typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -72,6 +82,16 @@ async function askDeepSeek(ctx: CoachContext, prompt: string): Promise<string> {
       : `d6710000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
     saveSettings({ ...loadSettings(), deepseekDeviceId: deviceId });
   }
+  // New analysis (sessionKey changed) → no session id sent; the server creates
+  // a fresh session once, then immediately sends the completion in it.
+  const freshSession = !!ctx.sessionKey && ctx.sessionKey !== settings.deepseekSessionKey;
+  const hasSession = !freshSession && !!settings.deepseekSessionId;
+  // DeepSeek web API has no system role: on the first turn of a session we send
+  // the system prompt as a ChatML system block inside the prompt (verified live:
+  // the model adopts the persona). Follow-ups in the same session go plain.
+  const prompt = hasSession
+    ? user
+    : `<|im_start|>system\n${system}<|im_end|>\n<|im_start|>user\n${user}<|im_end|>\n<|im_start|>assistant\n`;
   const res = await fetch("/api/deepseek/coach", {
     method: "POST",
     headers: {
@@ -94,7 +114,6 @@ async function askDeepSeek(ctx: CoachContext, prompt: string): Promise<string> {
     text?: string; error?: string; chatSessionId?: string; parentMessageId?: number | null;
   };
   if (!res.ok) throw new Error(data.error ?? `DeepSeek coach failed (${res.status}).`);
-  // Persist the session so the conversation continues where it left off.
   if (data.chatSessionId || data.parentMessageId !== undefined) {
     const s = loadSettings();
     saveSettings({
@@ -109,9 +128,10 @@ async function askDeepSeek(ctx: CoachContext, prompt: string): Promise<string> {
 
 export async function askCoach(ctx: CoachContext): Promise<string> {
   const settings = loadSettings();
+  const { system, user } = buildPromptParts(ctx, settings.coachStyle);
 
   if (settings.coachProvider === "deepseek") {
-    return askDeepSeek(ctx, buildPrompt(ctx, settings.coachStyle));
+    return askDeepSeek(ctx, system, user);
   }
 
   if (!settings.nimApiKey) {
@@ -130,6 +150,10 @@ export async function askCoach(ctx: CoachContext): Promise<string> {
       result: ctx.result,
       openingName: ctx.openingName,
       wholeGame: !!ctx.wholeGame,
+      image: ctx.image,
+      moveHistory: ctx.moveHistory,
+      fen: ctx.fen,
+      boardAscii: ctx.boardAscii,
       summary: ctx.summary
         ? {
             accuracyWhite: Math.round(ctx.summary.accuracyWhite),
@@ -172,7 +196,8 @@ export async function testCoachProvider(): Promise<string> {
   if (settings.coachProvider === "deepseek") {
     return askDeepSeek(
       { title: "Connection test", result: "*" },
-      "You are a chess coach. Reply with exactly this sentence: Coach connection OK.",
+      "You are OpenGambit Coach. Reply with exactly this sentence: Coach connection OK.",
+      "Test: reply with exactly: Coach connection OK.",
     );
   }
   return askCoach({

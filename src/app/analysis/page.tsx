@@ -10,6 +10,7 @@ import EvalBar from "@/components/EvalBar";
 import { parsePgn, summarizeGame, gameTitle, scoreLabel, winPercent, uciToSquares, type AnalyzedMove, type GameSummary, type ParsedGame } from "@/lib/chess";
 import { StockfishEngine, analyzeGame, type EngineLine } from "@/lib/engine";
 import { askCoach } from "@/lib/coach";
+import { fenToAscii, renderBoardImage } from "@/lib/boardImage";
 import { SAMPLE_GAMES } from "@/lib/sources";
 import { gameIdFromPgn, loadSettings, saveAnalyzedGame, type BoardTheme } from "@/lib/storage";
 
@@ -211,11 +212,38 @@ function AnalysisInner() {
     setCoachBusy(key);
     setCoachErrors((p) => ({ ...p, [key]: "" }));
     try {
+      // Screenshot of the board at this move + concise coordinate history for the coach.
+      const focusFen = move?.fenAfter ?? currentMove?.fenAfter ?? game.plies[game.plies.length - 1]?.fenAfter ?? game.startFen;
+      const historyEnd = move ? move.ply + 1 : game.plies.length;
+      const moveHistory = game.plies
+        .slice(0, historyEnd)
+        .map((p, i) => (i % 2 === 0 ? `${i / 2 + 1}.${p.uci}` : p.uci))
+        .join(" ");
+      let image: string | undefined;
+      try {
+        image = await renderBoardImage({
+          fen: focusFen,
+          orientation,
+          theme: boardTheme,
+          lastMove: move ? uciToSquares(move.uci) : lastMoveSquares,
+          arrow: move && move.bestUci !== move.uci ? uciToSquares(move.bestUci) : null,
+        });
+      } catch { /* screenshot is best-effort; ASCII board below still reaches the coach */ }
+      const common = {
+        title: gameTitle(game),
+        result: game.result,
+        summary: summary ?? undefined,
+        sessionKey: gameIdFromPgn(game.pgn),
+        image,
+        moveHistory,
+        fen: focusFen,
+        boardAscii: fenToAscii(focusFen, orientation),
+      };
       if (move) {
-        const text = await askCoach({ title: gameTitle(game), result: game.result, openingName: move.openingName ?? summary?.openingName, summary: summary ?? undefined, move, sessionKey: gameIdFromPgn(game.pgn) });
+        const text = await askCoach({ ...common, openingName: move.openingName ?? summary?.openingName, move });
         setCoachAnswers((p) => ({ ...p, [key]: text }));
       } else {
-        const text = await askCoach({ title: gameTitle(game), result: game.result, openingName: summary?.openingName, summary: summary ?? undefined, wholeGame: true, sessionKey: gameIdFromPgn(game.pgn) });
+        const text = await askCoach({ ...common, openingName: summary?.openingName, wholeGame: true });
         setCoachAnswers((p) => ({ ...p, [key]: text }));
       }
     } catch (e) {

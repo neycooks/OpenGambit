@@ -5,11 +5,16 @@ export const dynamic = "force-dynamic";
 
 const NIM_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 
+// Keep in sync with COACH_SYSTEM_CORE in src/lib/coach.ts (duplicated here so
+// the server route stays free of client-only modules).
+const COACH_CORE =
+  "You are OpenGambit Coach, the chess coach built into OpenGambit. Be realistic and honest: if a move is bad, say so plainly; if it is good, say why without empty praise. Never hedge between two verdicts — commit to the engine's evaluation. The Stockfish analysis provided (ratings, best lines, evaluations) is ground truth: never contradict it or invent evaluations. Explain WHY the recommended move is better (tactics, structure, king safety, piece activity) in plain language a club player understands, referring to moves by number and SAN. If you are shown a board image, describe what you actually see in it. If a line of your reasoning would require data you were not given, say so instead of guessing.";
+
 const STYLE_PROMPTS: Record<string, string> = {
-  strict: "You are a strict, demanding chess coach. Be direct about mistakes, blunt about blunders, and specific about what to fix. No sugar-coating.",
-  friendly: "You are a warm, encouraging chess coach. Praise what was good, explain mistakes kindly, and end with one concrete thing to practise.",
-  socratic: "You are a Socratic chess coach. Explain the engine's verdict, then ask one question that makes the student find the idea themselves, then answer it briefly.",
-  concise: "You are a concise chess coach. Short, dense answers: verdict first, best line second, one lesson third. No filler.",
+  strict: "Be strict and demanding. Be direct about mistakes, blunt about blunders, specific about fixes. No praise that isn't earned.",
+  friendly: "Be warm but honest. Praise what was genuinely good, explain mistakes kindly and clearly, end with one concrete thing to practise.",
+  socratic: "Be Socratic: give the engine's verdict honestly, ask one question that helps the student find the idea, then answer it briefly.",
+  concise: "Be concise and blunt: verdict first, best line second, one lesson third. No filler.",
 };
 
 /** Aggregate a streaming (text/event-stream) or plain-JSON NIM completion into text. */
@@ -48,6 +53,38 @@ async function readNimCompletion(body: ReadableStream<Uint8Array>, contentType: 
   return text.trim();
 }
 
+type ChatMessage =
+  | { role: string; content: string }
+  | { role: string; content: { type: string; text?: string; image_url?: { url: string } }[] };
+
+async function nimRequest(apiKey: string, model: string, messages: ChatMessage[]): Promise<Response> {
+  return fetch(NIM_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.4,
+      max_tokens: 1200,
+      stream: true,
+    }),
+  });
+}
+
+async function errorMessageFrom(res: Response): Promise<string> {
+  const raw = res.body ? await res.text() : "";
+  try {
+    const parsed = JSON.parse(raw) as { error?: { message?: string }; detail?: string };
+    return parsed.error?.message ?? parsed.detail ?? raw.slice(0, 300) ?? `NVIDIA NIM error (${res.status})`;
+  } catch {
+    return raw.trim() ? raw.slice(0, 300) : `NVIDIA NIM error (${res.status})`;
+  }
+}
+
 export async function POST(req: NextRequest) {
   const apiKey = req.headers.get("x-nim-key") ?? process.env.NIM_API_KEY ?? "";
   if (!apiKey) {
@@ -58,11 +95,15 @@ export async function POST(req: NextRequest) {
 
   const model = String(body.model ?? "meta/llama-3.3-70b-instruct");
   const style = STYLE_PROMPTS[String(body.style ?? "friendly")] ?? STYLE_PROMPTS.friendly;
+  const image: string | null =
+    typeof body.image === "string" && body.image.startsWith("data:image") ? body.image : null;
 
   const contextParts: string[] = [
     `Game: ${body.title ?? "Untitled"} — Result: ${body.result ?? "*"}`,
   ];
   if (body.openingName) contextParts.push(`Opening: ${body.openingName}`);
+  if (body.moveHistory) contextParts.push(`Move history (coordinates): ${body.moveHistory}`);
+  if (body.fen) contextParts.push(`Position FEN: ${body.fen}`);
   if (body.summary) {
     const s = body.summary;
     contextParts.push(
@@ -81,61 +122,58 @@ export async function POST(req: NextRequest) {
       `Built-in coach note: ${m.engineNote}`,
     );
   }
+  if (body.boardAscii) {
+    contextParts.push(`Board (ASCII):\n${body.boardAscii}`);
+  }
+  if (image) {
+    contextParts.push("A screenshot of the board at this move is attached. Base visual comments on what you actually see in it.");
+  }
 
-  const system = [
-    style,
-    "You coach ONE student about ONE analysed chess game. The engine (Stockfish) analysis below is ground truth — never contradict its evaluations, best lines, or move ratings.",
-    "Explain WHY the recommended move is better (tactics, structure, king safety, piece activity) in plain language a club player understands.",
-    "Refer to specific moves by number and SAN. If asked about the whole game, summarise the pattern of mistakes (e.g. opposite-side castling timing, pawn weaknesses, endgame technique) and give a short practice plan.",
-    "Never invent engine evaluations that are not in the data. If data is missing, say so.",
-  ].join("\n");
+  const system = `${COACH_CORE} ${style}`;
 
-  const user = body.wholeGame
+  const userText = body.wholeGame
     ? `Coach me through this whole game. Summarise how it was lost/won, the 2–3 decisive mistakes, the recurring pattern behind them, and a concrete improvement plan (what to study/practise this week).\n\n${contextParts.join("\n")}`
     : `Coach me on the focus move below: what did I miss, why is the engine's line better, and what general rule should I take away? 3 short paragraphs max.\n\n${contextParts.join("\n")}`;
 
-  try {
-    // Streaming completions, per NVIDIA's recommended streaming shape:
-    // Accept: text/event-stream and stream: true in the payload.
-    const res = await fetch(NIM_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-        temperature: 0.4,
-        max_tokens: 1200,
-        stream: true,
-      }),
-    });
+  const textMessages: ChatMessage[] = [
+    { role: "system", content: system },
+    { role: "user", content: userText },
+  ];
+  const imageMessages: ChatMessage[] = image
+    ? [
+        { role: "system", content: system },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: userText },
+            { type: "image_url", image_url: { url: image } },
+          ],
+        },
+      ]
+    : textMessages;
 
-    if (!res.ok || !res.body) {
-      const raw = res.body ? await res.text() : "";
-      let msg = `NVIDIA NIM error (${res.status})`;
-      try {
-        const parsed = JSON.parse(raw) as { error?: { message?: string }; detail?: string };
-        msg = parsed.error?.message ?? parsed.detail ?? raw.slice(0, 300) ?? msg;
-      } catch {
-        if (raw.trim()) msg = raw.slice(0, 300);
+  try {
+    let res = await nimRequest(apiKey, model, imageMessages);
+    // Vision payloads fail on text-only models: retry once as plain text.
+    if (!res.ok && image) {
+      const firstError = await errorMessageFrom(res.clone());
+      res = await nimRequest(apiKey, model, textMessages);
+      if (!res.ok) {
+        return NextResponse.json({ error: await errorMessageFrom(res) || firstError }, { status: res.status === 401 ? 401 : 502 });
       }
+    } else if (!res.ok || !res.body) {
+      const msg = await errorMessageFrom(res);
       return NextResponse.json({ error: msg }, { status: res.status === 401 ? 401 : 502 });
     }
 
-    const text = await readNimCompletion(res.body, res.headers.get("content-type") ?? "");
+    const text = await readNimCompletion(res.body!, res.headers.get("content-type") ?? "");
     if (!text) {
       return NextResponse.json(
         { error: `Model ${model} returned an empty streamed response. Try another model (re-fetch models in Settings to see only responsive ones).` },
         { status: 502 },
       );
     }
-    return NextResponse.json({ text, streamed: true });
+    return NextResponse.json({ text, streamed: true, withImage: !!image });
   } catch (err) {
     return NextResponse.json({ error: `Could not reach NVIDIA NIM: ${err instanceof Error ? err.message : "network error"}` }, { status: 502 });
   }
