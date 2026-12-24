@@ -8,6 +8,10 @@ export type BoardTheme = "brown" | "green";
 export interface Settings {
   nimApiKey: string;
   nimModel: string;
+  coachProvider: "nvidia" | "deepseek";
+  deepseekToken: string;
+  deepseekSessionId: string;
+  deepseekParentMessageId: number | null;
   coachStyle: "strict" | "friendly" | "socratic" | "concise";
   depth: number;
   boardTheme: BoardTheme;
@@ -22,6 +26,10 @@ const SAVED_KEY = "opengambit.savedGames.v1";
 export const DEFAULT_SETTINGS: Settings = {
   nimApiKey: "",
   nimModel: "meta/llama-3.3-70b-instruct",
+  coachProvider: "nvidia",
+  deepseekToken: "",
+  deepseekSessionId: "",
+  deepseekParentMessageId: null,
   coachStyle: "friendly",
   depth: 14,
   boardTheme: "brown",

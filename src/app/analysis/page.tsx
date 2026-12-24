@@ -494,7 +494,7 @@ function AnalysisInner() {
           )}
           {coachErrors["whole-game"] === "no-key" && (
             <div className="og-error">
-              No NIM key yet. <Link href="/settings" style={{ textDecoration: "underline" }}>Add your NVIDIA NIM API key in Settings</Link> — the built-in coach above works without one.
+              No coach provider configured yet. <Link href="/settings" style={{ textDecoration: "underline" }}>Add a NIM key or DeepSeek token in Settings</Link> — the built-in coach above works without one.
             </div>
           )}
           {coachErrors["whole-game"] && coachErrors["whole-game"] !== "no-key" && <div className="og-error" role="alert">{coachErrors["whole-game"]}</div>}
@@ -507,7 +507,7 @@ function AnalysisInner() {
           )}
           {currentMove && coachErrors[`move-${currentMove.ply}`] === "no-key" && (
             <div className="og-error">
-              No NIM key yet. <Link href="/settings" style={{ textDecoration: "underline" }}>Add it in Settings</Link> to get LLM coaching on this move.
+              No coach provider configured yet. <Link href="/settings" style={{ textDecoration: "underline" }}>Add a NIM key or DeepSeek token in Settings</Link> to get LLM coaching on this move.
             </div>
           )}
           {currentMove && coachErrors[`move-${currentMove.ply}`] && coachErrors[`move-${currentMove.ply}`] !== "no-key" && (

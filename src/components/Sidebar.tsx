@@ -62,7 +62,7 @@ export default function Sidebar() {
             <Link key={item.href} href={item.href} className={`og-nav-item${active ? " og-active" : ""}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="og-nav-color-icon" src={item.icon} alt="" aria-hidden />
-              {item.label}
+              <span className="og-nav-label">{item.label}</span>
             </Link>
           );
         })}
@@ -95,12 +95,12 @@ export default function Sidebar() {
 
         <Link href="/settings" className={`og-foot-item${pathname?.startsWith("/settings") ? " og-active" : ""}`}>
           <IconSettingsFilled size={22} color="#939291" aria-hidden />
-          Settings
+          <span className="og-foot-label">Settings</span>
         </Link>
         <Link href="/settings" className="og-nim-status" title="NVIDIA NIM coach — manage your API key in Settings">
           <IconBoltFilled size={18} color="#939291" aria-hidden />
           <span className={`og-dot-status${hasKey ? " og-on" : ""}`} />
-          {hasKey ? "AI coach connected" : "Add NIM key for AI coach"}
+          <span className="og-nim-label">{hasKey ? "AI coach connected" : "Add NIM key for AI coach"}</span>
         </Link>
         <p className="og-sidebar-note">
           Engine analysis runs in your browser. Your API key is only sent to NVIDIA when you ask the coach.

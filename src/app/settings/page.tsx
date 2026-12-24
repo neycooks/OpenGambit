@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DEFAULT_SETTINGS, clearSavedData, loadProfiles, loadSettings, removeProfile, saveProfile, saveSettings, type ProfileSummary, type Settings } from "@/lib/storage";
 import { fetchChessComProfile, fetchLichessProfile, flagEmoji } from "@/lib/profiles";
+import { testCoachProvider } from "@/lib/coach";
 
 function ProfileAvatar({ profile }: { profile: ProfileSummary }) {
   const [failed, setFailed] = useState(false);
@@ -32,6 +33,7 @@ const CURATED_MODELS = [
 export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showKey, setShowKey] = useState(false);
+  const [showDsKey, setShowDsKey] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
   const [models, setModels] = useState<string[]>(CURATED_MODELS);
   const [fetchingModels, setFetchingModels] = useState(false);
@@ -80,13 +82,18 @@ export default function SettingsPage() {
     setModelMsg(null);
     try {
       const res = await fetch("/api/nim/models", { headers: { "x-nim-key": settings.nimApiKey } });
-      const data = (await res.json().catch(() => ({}))) as { models?: string[]; total?: number; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { models?: string[]; total?: number; chatTotal?: number; freeEndpointsOnly?: boolean; error?: string };
       if (!res.ok) throw new Error(data.error ?? `Failed (${res.status})`);
       if (data.models?.length) {
         setModels(data.models);
-        setModelMsg({ type: "ok", text: `Fetched ${data.models.length} chat models available to your key (${data.total ?? data.models.length} total). Pick one below.` });
+        setModelMsg({
+          type: "ok",
+          text: data.freeEndpointsOnly
+            ? `Live fetch: ${data.models.length} FREE-endpoint chat model${data.models.length > 1 ? "s" : ""} available to your key (filtered live from ${data.total ?? "?"} hosted models). Pick one below — these cost no paid credits.`
+            : `Live fetch: ${data.models.length} chat models for your key (${data.total ?? "?"} hosted models total). None matched the known free-endpoint list, so the full live chat list is shown.`,
+        });
       } else {
-        setModelMsg({ type: "err", text: "NVIDIA returned no models for this key. Check the key, then try again — the curated list below still works." });
+        setModelMsg({ type: "err", text: "NVIDIA returned no chat models for this key. Check the key, then try again — the curated list below still works." });
       }
     } catch (e) {
       setModelMsg({ type: "err", text: e instanceof Error ? e.message : "Could not fetch models." });
@@ -96,33 +103,15 @@ export default function SettingsPage() {
   }
 
   async function testCoach() {
-    if (!settings.nimApiKey) {
-      setTestResult("Add your NIM API key first (field above), then test.");
-      return;
-    }
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await fetch("/api/coach", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-nim-key": settings.nimApiKey },
-        body: JSON.stringify({
-          model: settings.nimModel,
-          style: settings.coachStyle,
-          title: "Test position",
-          result: "*",
-          wholeGame: false,
-          move: {
-            san: "Nf3", moveNumber: 1, color: "White", rating: "Good", cpLoss: 40,
-            bestLine: "d4 d5 c4 Nf6 Nc3 e6", alternatives: "d4, c4, Bc4", phase: "Opening",
-            engineNote: "Nf3 is playable (−40cp); the engine prefers d4 to fight for the centre first.",
-          },
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
-      setTestResult(res.ok ? data.text ?? "Coach replied (empty)." : `Error: ${data.error ?? res.status}`);
+      const text = await testCoachProvider();
+      // A DeepSeek test creates/continues the chat session — refresh settings state to show it.
+      setSettings(loadSettings());
+      setTestResult(text);
     } catch (e) {
-      setTestResult(`Network error: ${e instanceof Error ? e.message : "unknown"}`);
+      setTestResult(e instanceof Error ? e.message.replace(/^NO_KEY: /, "") : "Network error");
     } finally {
       setTesting(false);
     }
@@ -136,13 +125,54 @@ export default function SettingsPage() {
       </div>
       {savedMsg && <div className="og-success" role="status">Saved ✓</div>}
 
-      <section className="og-panel og-stack" aria-label="NVIDIA NIM">
-        <h2 style={{ margin: 0 }}>NVIDIA NIM — AI coach</h2>
-        <p className="og-muted" style={{ margin: 0 }}>
-          Get a key at <a href="https://build.nvidia.com" target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>build.nvidia.com</a> →
-          your project → <em>Generate API Key</em>. Paste it below, fetch your model list, pick a model, and the
-          coach on the Analysis page starts answering with your game&apos;s engine analysis as context.
-        </p>
+      <section className="og-panel og-stack" aria-label="AI coach provider">
+        <h2 style={{ margin: 0 }}>AI coach — provider</h2>
+        <div>
+          <label htmlFor="coach-provider">Coach provider</label>
+          <select id="coach-provider" value={settings.coachProvider} onChange={(e) => update({ coachProvider: e.target.value as Settings["coachProvider"] })}>
+            <option value="nvidia">NVIDIA NIM (API key, live model list)</option>
+            <option value="deepseek">DeepSeek account (chat.deepseek.com Bearer token)</option>
+          </select>
+        </div>
+
+        {settings.coachProvider === "deepseek" ? (
+          <div className="og-stack" style={{ gap: 10 }}>
+            <div>
+              <label htmlFor="ds-token">DeepSeek account auth token (Bearer)</label>
+              <div className="og-row">
+                <input id="ds-token" type={showDsKey ? "text" : "password"} value={settings.deepseekToken} autoComplete="off"
+                  placeholder="Paste the Authorization: Bearer token from chat.deepseek.com" className="og-mono"
+                  onChange={(e) => update({ deepseekToken: e.target.value.trim() })} style={{ flex: 1 }} />
+                <button type="button" className="og-chip" onClick={() => setShowDsKey((v) => !v)}>{showDsKey ? "Hide" : "Show"}</button>
+              </div>
+              <p className="og-muted og-small">
+                Get it from chat.deepseek.com → DevTools → Network → any <span className="og-mono">chat/completion</span> request →
+                copy the <span className="og-mono">Authorization: Bearer …</span> value. Stored only in this browser; sent only to
+                this app&apos;s <span className="og-mono">/api/deepseek/coach</span> route, which forwards it to chat.deepseek.com.
+                On your first DeepSeek question a chat session is created automatically; later questions continue that session
+                (media turns send <span className="og-mono">ref_file_ids</span> with <span className="og-mono">model_type: null</span>, as DeepSeek expects).
+              </p>
+            </div>
+            <div className="og-row">
+              <span className="og-chip">
+                {settings.deepseekSessionId ? `Session: ${settings.deepseekSessionId.slice(0, 8)}…` : "No session yet — created on first question"}
+              </span>
+              <button type="button" className="og-btn og-btn-small og-btn-secondary"
+                onClick={() => update({ deepseekSessionId: "", deepseekParentMessageId: null })}>
+                New DeepSeek session
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="og-muted" style={{ margin: 0 }}>
+              Get a key at <a href="https://build.nvidia.com" target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>build.nvidia.com</a> →
+              your project → <em>Generate API Key</em>. Paste it below, fetch your model list, pick a model, and the
+              coach on the Analysis page starts answering with your game&apos;s engine analysis as context.
+            </p>
+          </>
+        )}
+        {settings.coachProvider === "nvidia" && (<>
         <div>
           <label htmlFor="nim-key">NVIDIA NIM API key</label>
           <div className="og-row">
@@ -155,23 +185,26 @@ export default function SettingsPage() {
 
         <div className="og-row">
           <button type="button" className="og-btn og-btn-secondary" onClick={fetchModels} disabled={fetchingModels || !settings.nimApiKey}>
-            {fetchingModels ? "Fetching…" : "Fetch models from NVIDIA"}
+            {fetchingModels ? "Fetching live…" : "Fetch live free models from NVIDIA"}
           </button>
           {!settings.nimApiKey && <span className="og-muted og-small">Enter a key first.</span>}
         </div>
         {modelMsg && (
           <div className={modelMsg.type === "ok" ? "og-success" : "og-error"} role="status">{modelMsg.text}</div>
         )}
+        </>)}
 
         <div className="og-grid-2">
+          {settings.coachProvider === "nvidia" && (
           <div>
-            <label htmlFor="nim-model">Coach model</label>
+            <label htmlFor="nim-model">Coach model (live free endpoints)</label>
             <select id="nim-model" value={settings.nimModel} onChange={(e) => update({ nimModel: e.target.value })}>
               {models.map((m) => <option key={m} value={m}>{m}</option>)}
               {!models.includes(settings.nimModel) && <option value={settings.nimModel}>{settings.nimModel}</option>}
             </select>
-            <p className="og-muted og-small">Curated defaults shown until you fetch your own list. Bigger models coach better; 8B models are faster.</p>
+            <p className="og-muted og-small">Curated defaults shown until you fetch. Fetch returns only live FREE-endpoint chat models for your key. Bigger models coach better; 8B models are faster.</p>
           </div>
+          )}
           <div>
             <label htmlFor="coach-style">Coach style</label>
             <select id="coach-style" value={settings.coachStyle} onChange={(e) => update({ coachStyle: e.target.value as Settings["coachStyle"] })}>

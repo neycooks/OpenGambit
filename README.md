@@ -39,6 +39,16 @@ npm run dev   # http://localhost:3000
 4. Finish a game on Chess.com or Lichess — the OpenGambit button appears under
    the native analysis controls. Click it to open the game here.
 
+## DeepSeek account coach (alternative provider)
+
+Settings → Coach provider → **DeepSeek account**: paste the
+`Authorization: Bearer …` token from chat.deepseek.com (DevTools → Network).
+`/api/deepseek/coach` creates a chat session on first use
+(`chat_session/create`), then streams `chat/completion` (SSE), continuing the
+same session for follow-up questions. Media turns send `ref_file_ids` with
+`model_type: null` and continue from the previous assistant message. The
+token lives only in your browser and is forwarded only to DeepSeek.
+
 ## NVIDIA NIM coach
 
 Settings (`/settings`) stores your key **only in your browser's localStorage**.
