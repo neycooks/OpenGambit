@@ -113,7 +113,7 @@ export default function ImportPage() {
                     <span className="og-chip">{g.result}{g.timeClass ? ` • ${g.timeClass}` : ""}</span>
                   </div>
                   <div className="og-muted og-small">{g.date}</div>
-                  <div><button type="button" className="og-btn og-btn-small" onClick={() => gotoPgn(g.pgn, g.source)}>Analyse →</button></div>
+                  <div>{g.pgn ? <button type="button" className="og-btn og-btn-small" onClick={() => gotoPgn(g.pgn, g.source)}>Analyse →</button> : null}</div>
                 </div>
               ))}
             </div>

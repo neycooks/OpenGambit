@@ -119,7 +119,7 @@ export default function DashboardPage() {
                   {g.result} {g.date ? `• ${g.date}` : ""}
                 </div>
                 <div className="og-row">
-                  <Link href={openGame(g)} className="og-btn og-btn-small">Analyse with coach →</Link>
+                  {g.pgn ? <Link href={openGame(g)} className="og-btn og-btn-small">Analyse with coach →</Link> : null}
                   {g.url && <a href={g.url} target="_blank" rel="noreferrer" className="og-btn og-btn-small og-btn-secondary">Original game</a>}
                 </div>
               </div>

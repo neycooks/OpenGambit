@@ -29,43 +29,100 @@ function safeParse(pgn: string): ParsedGame | null {
   }
 }
 
+interface HydratedGameEntry {
+  game: {
+    key: string;
+    legacyId?: string;
+    timeClass?: string;
+    result?: string;
+    endedAt?: string;
+    chessGame?: {
+      whitePlayer?: { finalRating?: number };
+      blackPlayer?: { finalRating?: number };
+    };
+  };
+  playerMetadata?: {
+    whitePlayerMetadata?: { username?: string };
+    blackPlayerMetadata?: { username?: string };
+  };
+}
+
+interface HydratedGamesResponse {
+  hydratedGames?: HydratedGameEntry[];
+}
+
+async function fetchChessComHydratedGames(username: string): Promise<HydratedGameEntry[]> {
+  const res = await fetch("https://www.chess.com/service/player-game-archive-v2/chesscom.game_gateway.v2.GameGatewayService/HydrateGamesByCriteria", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      criteria: {
+        username,
+        timeClasses: ["TIME_CLASS_RAPID", "TIME_CLASS_BLITZ"],
+        variants: ["VARIANT_CHESS"],
+      },
+      gameProvider: "GAME_PROVIDER_CHESS_COM",
+      page: 1,
+      pageSize: 25,
+      sortDirection: "SORT_DIRECTION_DESC",
+      sortFields: ["SORT_FIELD_GAME_END_TIME"],
+      fieldMask: "game,playerMetadata,botMetadata,coachMetadata",
+    }),
+  });
+  if (!res.ok) throw new Error(`Chess.com API error (${res.status})`);
+  const data = (await res.json()) as HydratedGamesResponse;
+  return data.hydratedGames ?? [];
+}
+
+function resultToScore(result?: string): string {
+  switch (result) {
+    case "GAME_RESULT_WIN_LOSE_BY_CHECKMATE":
+    case "GAME_RESULT_WIN_LOSE_BY_RESIGNATION":
+    case "GAME_RESULT_WIN_LOSE_BY_TIMEOUT":
+      return "1-0";
+    case "GAME_RESULT_LOSS_WIN_BY_CHECKMATE":
+    case "GAME_RESULT_LOSS_WIN_BY_RESIGNATION":
+    case "GAME_RESULT_LOSS_WIN_BY_TIMEOUT":
+      return "0-1";
+    default:
+      return "*";
+  }
+}
+
+function timeClassToString(t?: string): string | undefined {
+  if (!t) return undefined;
+  switch (t) {
+    case "TIME_CLASS_RAPID": return "rapid";
+    case "TIME_CLASS_BLITZ": return "blitz";
+    case "TIME_CLASS_LONG": return "long";
+    case "TIME_CLASS_DAY": return "daily";
+    default: return t;
+  }
+}
+
 export async function fetchChessComGames(username: string): Promise<RemoteGame[]> {
   const user = username.trim().toLowerCase();
   if (!user) throw new Error("Enter a Chess.com username.");
-  const archivesRes = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
-  if (archivesRes.status === 404) throw new Error(`Chess.com player "${user}" not found.`);
-  if (!archivesRes.ok) throw new Error(`Chess.com API error (${archivesRes.status}).`);
-  const archives = (await archivesRes.json()) as { archives: string[] };
-  const urls = (archives.archives ?? []).slice(-2).reverse();
+  const entries = await fetchChessComHydratedGames(user);
   const games: RemoteGame[] = [];
-  for (const url of urls) {
-    const res = await fetch(url);
-    if (!res.ok) continue;
-    const data = (await res.json()) as { games?: Record<string, unknown>[] };
-    for (const g of data.games ?? []) {
-      const pgn = String(g.pgn ?? "");
-      if (!pgn) continue;
-      const parsed = safeParse(pgn);
-      const headers = parsed?.headers ?? {};
-      const whiteObj = (g.white ?? {}) as { username?: string; rating?: number };
-      const blackObj = (g.black ?? {}) as { username?: string; rating?: number };
-      const white = String(whiteObj.username ?? headers["White"] ?? "White");
-      const black = String(blackObj.username ?? headers["Black"] ?? "Black");
-      games.push({
-        id: String(g.url ?? `${user}-${games.length}`),
-        source: "chess.com",
-        title: titleOf(headers, white, black),
-        white,
-        black,
-        whiteRating: Number(whiteObj.rating ?? headers["WhiteElo"] ?? 0) || undefined,
-        blackRating: Number(blackObj.rating ?? headers["BlackElo"] ?? 0) || undefined,
-        result: headers["Result"] ?? "*",
-        date: headers["Date"] ?? String(g.end_time ?? ""),
-        timeClass: String(g.time_class ?? headers["TimeControl"] ?? ""),
-        url: String(g.url ?? ""),
-        pgn,
-      });
-    }
+  for (const e of entries) {
+    const g = e.game;
+    const white = e.playerMetadata?.whitePlayerMetadata?.username ?? "White";
+    const black = e.playerMetadata?.blackPlayerMetadata?.username ?? "Black";
+    games.push({
+      id: String(g.legacyId ?? g.key),
+      source: "chess.com",
+      title: `${white} vs ${black}`,
+      white,
+      black,
+      whiteRating: g.chessGame?.whitePlayer?.finalRating,
+      blackRating: g.chessGame?.blackPlayer?.finalRating,
+      result: resultToScore(g.result),
+      date: g.endedAt ?? "",
+      timeClass: timeClassToString(g.timeClass),
+      url: `https://www.chess.com/@${user}`,
+      pgn: "",
+    });
   }
   return games.slice(0, 40);
 }
