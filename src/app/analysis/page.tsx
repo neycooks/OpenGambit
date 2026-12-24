@@ -113,13 +113,19 @@ function AnalysisInner() {
   const userColor = useMemo(() => (game ? detectUserColor(game) : null), [game]);
   const yourColor: "w" | "b" = userColor ?? "w";
 
+  // Arrow = best move FROM the displayed position (side to move), so it always
+  // originates on the piece actually sitting on that square in the shown board.
+  // (Previously it drew the previous move's best move on the after-move board,
+  // which lands on the wrong piece after captures/castling/promotions.)
   const bestArrow = useMemo(() => {
     if (arrowScope === "off" || exploreFen) return null;
-    if (!currentMove || currentMove.bestUci === currentMove.uci) return null;
-    // Default: arrows only on YOUR moves, never the opponent's.
-    if (arrowScope === "yours" && currentMove.color !== yourColor) return null;
-    return uciToSquares(currentMove.bestUci);
-  }, [arrowScope, currentMove, exploreFen, yourColor]);
+    const nextMove = results[plyIndex + 1];
+    if (!nextMove) return null;
+    if (nextMove.fenBefore !== displayFen) return null; // safety: arrow must belong to this board
+    // Default: arrows only when it's YOUR turn, never the opponent's.
+    if (arrowScope === "yours" && nextMove.color !== yourColor) return null;
+    return uciToSquares(nextMove.bestUci);
+  }, [arrowScope, exploreFen, results, plyIndex, displayFen, yourColor]);
 
   const beginAnalysis = useCallback(async () => {
     if (!game || running) return;
@@ -181,10 +187,10 @@ function AnalysisInner() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
       if (!game) return;
-      if (e.key === "ArrowRight") setPlyIndex((p) => Math.min(game.plies.length - 1, p + 1));
-      if (e.key === "ArrowLeft") setPlyIndex((p) => Math.max(-1, p - 1));
-      if (e.key === "Home") setPlyIndex(-1);
-      if (e.key === "End") setPlyIndex(game.plies.length - 1);
+      if (e.key === "ArrowRight") { exitExplore(); setPlyIndex((p) => Math.min(game.plies.length - 1, p + 1)); }
+      if (e.key === "ArrowLeft") { exitExplore(); setPlyIndex((p) => Math.max(-1, p - 1)); }
+      if (e.key === "Home") { exitExplore(); setPlyIndex(-1); }
+      if (e.key === "End") { exitExplore(); setPlyIndex(game.plies.length - 1); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -239,8 +245,10 @@ function AnalysisInner() {
     setCoachBusy(key);
     setCoachErrors((p) => ({ ...p, [key]: "" }));
     try {
-      // Screenshot of the board at this move + concise coordinate history for the coach.
+      // Screenshot at the decision point (position BEFORE the focus move, with the
+      // best-move arrow drawn on the piece that actually stood there) + coordinates.
       const focusFen = move?.fenAfter ?? currentMove?.fenAfter ?? game.plies[game.plies.length - 1]?.fenAfter ?? game.startFen;
+      const imageFen = move ? move.fenBefore : focusFen;
       const historyEnd = move ? move.ply + 1 : game.plies.length;
       const moveHistory = game.plies
         .slice(0, historyEnd)
@@ -249,15 +257,11 @@ function AnalysisInner() {
       let image: string | undefined;
       try {
         image = await renderBoardImage({
-          fen: focusFen,
+          fen: imageFen,
           orientation,
           theme: boardTheme,
-          lastMove: move ? uciToSquares(move.uci) : lastMoveSquares,
-          arrow:
-            move && move.bestUci !== move.uci &&
-            (arrowScope === "all" || (arrowScope === "yours" && move.color === (detectUserColor(game) ?? "w")))
-              ? uciToSquares(move.bestUci)
-              : null,
+          lastMove: move ? null : lastMoveSquares,
+          arrow: move && move.bestUci !== move.uci ? uciToSquares(move.bestUci) : null,
         });
       } catch { /* screenshot is best-effort; ASCII board below still reaches the coach */ }
       const common = {
@@ -267,8 +271,8 @@ function AnalysisInner() {
         sessionKey: gameIdFromPgn(game.pgn),
         image,
         moveHistory,
-        fen: focusFen,
-        boardAscii: fenToAscii(focusFen, orientation),
+        fen: imageFen,
+        boardAscii: fenToAscii(imageFen, orientation),
       };
       if (move) {
         const text = await askCoach({ ...common, openingName: move.openingName ?? summary?.openingName, move });
@@ -404,9 +408,13 @@ function AnalysisInner() {
 
       <div className="og-analysis-grid">
         <div>
-          <div className="og-row og-small" style={{ justifyContent: "space-between", maxWidth: 640 }}>
-            <span><strong>{orientation === "w" ? whiteName : blackName}</strong> {plyIndex >= 0 ? `— after ${game.plies[plyIndex].san}` : ""}</span>
-            <span className="og-muted">{exploreFen ? `Exploring: ${exploreLine.join(" ")}` : currentMove ? `${currentMove.label}${currentMove.symbol ? ` ${currentMove.symbol}` : ""}` : ""}</span>
+          <div className="og-playerbar">
+            <span>
+              <span className="og-color-chip" style={{ background: orientation === "w" ? "#222" : "#f4f1ea" }} aria-hidden />
+              <strong>{orientation === "w" ? blackName : whiteName}</strong>
+              {userColor && (orientation === "w" ? "b" : "w") === userColor ? <span className="og-chip" style={{ marginLeft: 8 }}>You</span> : null}
+            </span>
+            <span className="og-muted">{exploreFen ? `Exploring: ${exploreLine.join(" ")}` : currentMove ? `${currentMove.label}${currentMove.symbol ? ` ${currentMove.symbol}` : ""} • after ${game.plies[plyIndex]?.san ?? ""}` : "Starting position"}</span>
           </div>
           <div className="og-board-col" style={{ marginTop: 6 }}>
             <EvalBar scoreWhite={currentEvalWhite} orientation={orientation} />
@@ -422,23 +430,33 @@ function AnalysisInner() {
               onSquareClick={handleSquareClick}
             />
           </div>
-          <div className="og-row og-small og-muted" style={{ justifyContent: "space-between", maxWidth: 640, marginTop: 4 }}>
-            <span><strong>{orientation === "w" ? blackName : whiteName}</strong></span>
-            <span>{currentEvalWhite !== null ? `Eval ${scoreLabel(currentEvalWhite)} • White wins ${Math.round(winPercent(currentEvalWhite))}%` : ""}</span>
+          <div className="og-playerbar" style={{ marginTop: 4 }}>
+            <span>
+              <span className="og-color-chip" style={{ background: orientation === "w" ? "#f4f1ea" : "#222" }} aria-hidden />
+              <strong>{orientation === "w" ? whiteName : blackName}</strong>
+              {userColor && orientation === userColor ? <span className="og-chip" style={{ marginLeft: 8 }}>You</span> : null}
+            </span>
+            <span className="og-muted">{currentEvalWhite !== null ? `Eval ${scoreLabel(currentEvalWhite)} • White wins ${Math.round(winPercent(currentEvalWhite))}%` : ""}</span>
           </div>
 
-          <div className="og-controls">
-            <button type="button" className="og-ctrl-btn" onClick={() => { setPlyIndex(-1); exitExplore(); }} disabled={plyIndex < 0}>⏮ Start</button>
-            <button type="button" className="og-ctrl-btn" onClick={() => { setPlyIndex((p) => Math.max(-1, p - 1)); exitExplore(); }} disabled={plyIndex < 0}>◀ Prev</button>
-            <button type="button" className="og-ctrl-btn" onClick={() => { setPlyIndex((p) => Math.min(game.plies.length - 1, p + 1)); exitExplore(); }} disabled={plyIndex >= game.plies.length - 1}>Next ▶</button>
-            <button type="button" className="og-ctrl-btn" onClick={() => { setPlyIndex(game.plies.length - 1); exitExplore(); }} disabled={plyIndex >= game.plies.length - 1}>End ⏭</button>
-            <button type="button" className="og-ctrl-btn" onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}>Flip</button>
-            <BoardThemePicker value={boardTheme} onChange={setBoardTheme} />
+          <div className="og-transport" role="toolbar" aria-label="Move navigation">
+            <button type="button" className="og-ctrl-btn" aria-label="Start position" onClick={() => { setPlyIndex(-1); exitExplore(); }} disabled={plyIndex < 0}>⏮</button>
+            <button type="button" className="og-ctrl-btn" aria-label="Previous move" onClick={() => { setPlyIndex((p) => Math.max(-1, p - 1)); exitExplore(); }} disabled={plyIndex < 0}>◀</button>
+            <span className="og-transport-counter" aria-live="polite">
+              {plyIndex < 0 ? "Start" : `${Math.floor(plyIndex / 2) + 1}${plyIndex % 2 === 1 ? "…" : "."} ${game.plies[plyIndex]?.san ?? ""}`}
+              <span className="og-muted"> · {plyIndex + 1}/{game.plies.length}</span>
+            </span>
+            <button type="button" className="og-ctrl-btn" aria-label="Next move" onClick={() => { setPlyIndex((p) => Math.min(game.plies.length - 1, p + 1)); exitExplore(); }} disabled={plyIndex >= game.plies.length - 1}>▶</button>
+            <button type="button" className="og-ctrl-btn" aria-label="Final position" onClick={() => { setPlyIndex(game.plies.length - 1); exitExplore(); }} disabled={plyIndex >= game.plies.length - 1}>⏭</button>
+            <span className="og-transport-sep" aria-hidden />
+            <button type="button" className="og-ctrl-btn" onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))} title="Flip board">⇅ Flip</button>
             {exploreFen && <button type="button" className="og-btn og-btn-small" onClick={exitExplore}>Exit exploration</button>}
-            <span className="og-muted og-small">Move {plyIndex < 0 ? 0 : plyIndex + 1} / {game.plies.length} • <span className="og-kbd">←</span> <span className="og-kbd">→</span> to step • Click pieces to explore alternatives</span>
           </div>
+          <p className="og-muted og-small" style={{ maxWidth: 640, marginTop: 6 }}>
+            <span className="og-kbd">←</span> <span className="og-kbd">→</span> step moves • Click pieces to explore alternatives • Blue arrow = best move from this position{arrowScope === "yours" ? " (your turn only)" : ""}
+          </p>
 
-          <div className="og-row" style={{ marginTop: 12 }}>
+          <div className="og-viewbar" aria-label="Engine and view controls">
             <label style={{ margin: 0 }}>Depth
               <select value={depth} onChange={(e) => setDepth(Number(e.target.value))} style={{ width: 92, marginLeft: 8 }} disabled={running}>
                 {[10, 12, 14, 16, 18].map((d) => <option key={d} value={d}>{d}</option>)}
@@ -466,11 +484,9 @@ function AnalysisInner() {
             <button type="button" className="og-btn og-btn-small og-btn-secondary" onClick={() => { navigator.clipboard?.writeText(game.pgn).then(() => setCopied(true)).catch(() => {}); }}>
               {copied ? "PGN copied ✓" : "Copy PGN"}
             </button>
+            <BoardThemePicker value={boardTheme} onChange={setBoardTheme} />
             <Link href="/import" className="og-btn og-btn-small og-btn-secondary">Import another</Link>
           </div>
-          <p className="og-muted og-small" style={{ maxWidth: 640 }}>
-            Blue arrow = the engine&apos;s best move in the position before the played move — shown on your moves only by default (never the opponent&apos;s). Click any piece to explore your own alternatives.
-          </p>
         </div>
 
         <div className="og-stack">

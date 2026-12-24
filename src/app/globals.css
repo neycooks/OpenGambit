@@ -261,6 +261,19 @@ h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 800; line-height
 .og-board-col { display: flex; gap: 10px; align-items: stretch; }
 .og-board-col .og-board-wrap { flex: 1; }
 .og-controls { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.og-playerbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; max-width: 640px; padding: 4px 2px; font-size: 14px; }
+.og-color-chip { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1px solid rgba(255,255,255,.35); vertical-align: -2px; margin-right: 7px; }
+.og-transport {
+  display: flex; gap: 6px; align-items: center; max-width: 640px;
+  background: var(--panel); border-radius: var(--radius); padding: 8px; margin-top: 10px;
+}
+.og-transport .og-ctrl-btn { min-height: 44px; min-width: 52px; font-size: 16px; }
+.og-transport-counter { flex: 1; text-align: center; font-family: var(--font-display); font-weight: 800; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.og-transport-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 2px; }
+.og-viewbar {
+  display: flex; gap: 14px; flex-wrap: wrap; align-items: center; max-width: 640px;
+  background: var(--panel); border-radius: var(--radius); padding: 10px 12px; margin-top: 8px;
+}
 .og-ctrl-btn {
   background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
   border-radius: 6px; padding: 8px 13px; font-weight: 700;
