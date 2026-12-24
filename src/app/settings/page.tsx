@@ -152,7 +152,9 @@ export default function SettingsPage() {
                 A <strong>new session is created automatically at the start of every new analysis</strong> (once), then the
                 completion is sent in it (with DeepSeek&apos;s proof-of-work challenge solved automatically — first answer in a
                 session can take ~10–20s); further questions in the same analysis continue that session.
-                (Media turns send <span className="og-mono">ref_file_ids</span> with <span className="og-mono">model_type: null</span>, as DeepSeek expects.)
+                (Media turns send <span className="og-mono">ref_file_ids</span> with <span className="og-mono">model_type: null</span>, as DeepSeek expects.
+                The board screenshot goes to NVIDIA vision models as a real image; for DeepSeek — whose web upload route isn&apos;t exposed —
+                the coach receives the board as an ASCII diagram + FEN + coordinate move history instead.)
               </p>
             </div>
             <div>
