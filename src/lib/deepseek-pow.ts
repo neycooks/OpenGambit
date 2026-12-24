@@ -20,7 +20,7 @@ const RC64 = [
   "0x8000000080008081", "0x8000000000008080", "0x0000000080000001", "0x8000000080008008",
 ].map((s) => BigInt(s));
 const RC_LO = RC64.map((v) => Number(v & BigInt("0xffffffff")));
-const RC_HI = RC64.map((v) => Number(v >> 32n));
+const RC_HI = RC64.map((v) => Number(v >> BigInt(32)));
 const ROT = [
   [0, 36, 3, 41, 18],
   [1, 44, 10, 45, 2],
