@@ -203,26 +203,28 @@ function liteEvalWhite(fen: string): number {
 function liteAnalyzeSync(fen: string, multipv: number): EngineLine[] {
   const chess = new Chess(fen);
   const turn = chess.turn();
-  const sign = turn === "w" ? 1 : -1;
+  const sign = turn === "w" ? 1 : -1; // mover sign: +1 White, -1 Black
+  const valueForMover = (scoreWhite: number) => sign * scoreWhite;
   const scored = chess.moves({ verbose: true }).map((m) => {
     const after = new Chess(m.after);
-    // one opponent reply (best for opponent) — shallow but sane
-    let bestOpp = Infinity;
     const replies = after.moves({ verbose: true });
+    let scoreWhite: number;
     if (!replies.length) {
-      const val = liteEvalWhite(m.after);
-      bestOpp = val;
+      // Mate or stalemate after our move: liteEvalWhite already returns White-POV mate scores.
+      scoreWhite = liteEvalWhite(m.after);
     } else {
+      // Opponent picks the reply that minimises the mover's value.
+      let worstForMover = Infinity;
       for (const r of replies) {
-        const v = liteEvalWhite(r.after);
-        const forOpp = sign === 1 ? -v : v; // from mover perspective, lower is worse
-        if (forOpp < bestOpp) bestOpp = forOpp;
+        const v = valueForMover(liteEvalWhite(r.after));
+        if (v < worstForMover) worstForMover = v;
       }
+      scoreWhite = sign * worstForMover;
     }
-    const moverScore = bestOpp === Infinity ? liteEvalWhite(m.after) : sign === 1 ? bestOpp : -bestOpp;
-    return { m, scoreWhite: moverScore };
+    return { m, scoreWhite };
   });
-  scored.sort((a, b) => (sign === 1 ? b.scoreWhite - a.scoreWhite : a.scoreWhite - b.scoreWhite));
+  // Best first for the mover (highest mover-perspective value), MultiPV order.
+  scored.sort((a, b) => valueForMover(b.scoreWhite) - valueForMover(a.scoreWhite));
   return scored.slice(0, multipv).map((s, i) => ({
     multipv: i + 1,
     depth: 2,

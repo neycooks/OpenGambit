@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Chess } from "chess.js";
 import ChessBoard from "@/components/ChessBoard";
 import BoardThemePicker from "@/components/BoardThemePicker";
+import CoachMarkdown from "@/components/CoachMarkdown";
 import EvalBar from "@/components/EvalBar";
 import { parsePgn, summarizeGame, gameTitle, scoreLabel, winPercent, uciToSquares, type AnalyzedMove, type GameSummary, type ParsedGame } from "@/lib/chess";
 import { StockfishEngine, analyzeGame, type EngineLine } from "@/lib/engine";
@@ -114,9 +115,10 @@ function AnalysisInner() {
         signal: cancelRef.current,
         onProgress: (done, total) => setProgress({ done, total }),
       });
-      setResults(moves);
+      const sortedMoves = [...moves].sort((a, b) => a.ply - b.ply);
+      setResults(sortedMoves);
       const allSans = game.plies.map((p) => p.san);
-      const sum = summarizeGame(moves, allSans);
+      const sum = summarizeGame(sortedMoves, allSans);
       setSummary(sum);
       if (moves.length) setPlyIndex(0);
       const id = gameIdFromPgn(game.pgn);
@@ -129,7 +131,7 @@ function AnalysisInner() {
           source: sourceParam || undefined,
           accuracyWhite: sum.accuracyWhite,
           accuracyBlack: sum.accuracyBlack,
-          moves,
+          moves: sortedMoves,
           openingName: sum.openingName,
         });
       }
@@ -517,7 +519,7 @@ function AnalysisInner() {
           {coachAnswers["whole-game"] && (
             <section className="og-panel" aria-label="AI coach — whole game">
               <h3 style={{ marginTop: 0 }}>AI coach — whole game</h3>
-              <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{coachAnswers["whole-game"]}</p>
+              <CoachMarkdown text={coachAnswers["whole-game"]} />
             </section>
           )}
           {coachErrors["whole-game"] === "no-key" && (
@@ -530,7 +532,7 @@ function AnalysisInner() {
           {currentMove && coachAnswers[`move-${currentMove.ply}`] && (
             <section className="og-panel" aria-label="AI coach — move">
               <h3 style={{ marginTop: 0 }}>AI coach — {currentMove.san}</h3>
-              <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{coachAnswers[`move-${currentMove.ply}`]}</p>
+              <CoachMarkdown text={coachAnswers[`move-${currentMove.ply}`]} />
             </section>
           )}
           {currentMove && coachErrors[`move-${currentMove.ply}`] === "no-key" && (

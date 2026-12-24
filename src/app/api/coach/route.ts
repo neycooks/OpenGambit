@@ -8,7 +8,7 @@ const NIM_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 // Keep in sync with COACH_SYSTEM_CORE in src/lib/coach.ts (duplicated here so
 // the server route stays free of client-only modules).
 const COACH_CORE =
-  "You are OpenGambit Coach, the chess coach built into OpenGambit. Be realistic and honest: if a move is bad, say so plainly; if it is good, say why without empty praise. Never hedge between two verdicts — commit to the engine's evaluation. The Stockfish analysis provided (ratings, best lines, evaluations) is ground truth: never contradict it or invent evaluations. Explain WHY the recommended move is better (tactics, structure, king safety, piece activity) in plain language a club player understands, referring to moves by number and SAN. If you are shown a board image, describe what you actually see in it. If a line of your reasoning would require data you were not given, say so instead of guessing.";
+  "You are OpenGambit Coach, the chess coach built into OpenGambit. Be realistic and honest: if a move is bad, say so plainly; if it is good, say why without empty praise. Never hedge between two verdicts — commit to the engine's evaluation. The Stockfish analysis provided (ratings, best lines, evaluations) is ground truth: never contradict it or invent evaluations. Explain WHY the recommended move is better (tactics, structure, king safety, piece activity) in plain language a club player understands, referring to moves by number and SAN. If you are shown a board image, describe what you actually see in it. If a line of your reasoning would require data you were not given, say so instead of guessing. SUPER CONCISE OUTPUT: at most ~90 words unless asked for the whole game (then at most 6 short bullets). No greetings, no intro, no restating the question, no closing remarks. Prefer short bullets; use **bold** for the verdict and the best move. Every sentence must carry new information.";
 
 const STYLE_PROMPTS: Record<string, string> = {
   strict: "Be strict and demanding. Be direct about mistakes, blunt about blunders, specific about fixes. No praise that isn't earned.",
@@ -132,8 +132,8 @@ export async function POST(req: NextRequest) {
   const system = `${COACH_CORE} ${style}`;
 
   const userText = body.wholeGame
-    ? `Coach me through this whole game. Summarise how it was lost/won, the 2–3 decisive mistakes, the recurring pattern behind them, and a concrete improvement plan (what to study/practise this week).\n\n${contextParts.join("\n")}`
-    : `Coach me on the focus move below: what did I miss, why is the engine's line better, and what general rule should I take away? 3 short paragraphs max.\n\n${contextParts.join("\n")}`;
+    ? `Coach me through this whole game, super concise (max 6 short bullets, **bold** the decisive moves): how it was lost/won, the 2–3 decisive mistakes, the recurring pattern behind them, and a concrete improvement plan (what to study/practise this week).\n\n${contextParts.join("\n")}`
+    : `Coach me on the focus move below, super concise (max ~90 words, bullets ok, **bold** verdict + best move): what did I miss, why is the engine's line better, one general rule to take away?\n\n${contextParts.join("\n")}`;
 
   const textMessages: ChatMessage[] = [
     { role: "system", content: system },

@@ -88,11 +88,11 @@ export default function ChessBoard({
     const dx = last.x - prev.x;
     const dy = last.y - prev.y;
     const len = Math.hypot(dx, dy) || 1;
-    const endPt = { x: last.x - (dx / len) * 44, y: last.y - (dy / len) * 44 };
-    const tip = { x: last.x - (dx / len) * 10, y: last.y - (dy / len) * 10 };
+    const endPt = { x: last.x - (dx / len) * 66, y: last.y - (dy / len) * 66 };
+    const tip = { x: last.x - (dx / len) * 12, y: last.y - (dy / len) * 12 };
     const ang = Math.atan2(dy, dx);
-    const base = { x: tip.x - Math.cos(ang) * 54, y: tip.y - Math.sin(ang) * 54 };
-    const perp = { x: (-Math.sin(ang) * 36) / 2, y: (Math.cos(ang) * 36) / 2 };
+    const base = { x: tip.x - Math.cos(ang) * 80, y: tip.y - Math.sin(ang) * 80 };
+    const perp = { x: (-Math.sin(ang) * 60) / 2, y: (Math.cos(ang) * 60) / 2 };
     const head = `${tip.x},${tip.y} ${base.x + perp.x},${base.y + perp.y} ${base.x - perp.x},${base.y - perp.y}`;
     const linePoints = [...points.slice(0, -1), endPt];
     return { linePoints, head };
@@ -158,8 +158,8 @@ export default function ChessBoard({
             <polyline
               points={arrowGeom.linePoints.map((p) => `${p.x},${p.y}`).join(" ")}
               fill="none"
-              stroke="rgba(21,101,192,0.85)"
-              strokeWidth="13"
+              stroke="rgba(21,101,192,0.88)"
+              strokeWidth="24"
               strokeLinecap="round"
               strokeLinejoin="round"
             />

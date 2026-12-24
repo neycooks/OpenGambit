@@ -5,6 +5,7 @@ import Link from "next/link";
 import { DEFAULT_SETTINGS, clearSavedData, loadProfiles, loadSettings, removeProfile, saveProfile, saveSettings, type ProfileSummary, type Settings } from "@/lib/storage";
 import { fetchChessComProfile, fetchLichessProfile, flagEmoji } from "@/lib/profiles";
 import { testCoachProvider } from "@/lib/coach";
+import CoachMarkdown from "@/components/CoachMarkdown";
 
 function ProfileAvatar({ profile }: { profile: ProfileSummary }) {
   const [failed, setFailed] = useState(false);
@@ -242,7 +243,7 @@ export default function SettingsPage() {
         {testResult && (
           <div className="og-coach-note" role="status">
             <strong>Coach reply</strong>
-            <p style={{ whiteSpace: "pre-wrap", marginBottom: 0 }}>{testResult}</p>
+            <CoachMarkdown text={testResult} />
           </div>
         )}
       </section>
